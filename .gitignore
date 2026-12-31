@@ -1,0 +1,23 @@
+# Signing keys & local secrets (NEVER commit!)
+.signing/
+*.jks
+*.keystore
+keystore-info.txt
+
+# Local downloaded APK builds
+releases/
+*.apk
+*.aab
+
+# Android / Gradle generated output
+android/.gradle/
+android/build/
+android/app/build/
+android/app/src/main/assets/www/
+android/local.properties
+android/.idea/
+*.iml
+
+# OS junk
+.DS_Store
+Thumbs.db

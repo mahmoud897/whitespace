@@ -1,0 +1,13 @@
+{
+  "version": "2.0.0",
+  "build": 200,
+  "dbVersion": 2,
+  "releaseDate": "2026-12-30",
+  "notes": [
+    "Full-screen mobile-first PWA with Home Screen install & in-place OTA updates",
+    "Persistent IndexedDB database (ranks, XP, stars, achievements, run history, JSON backup)",
+    "10 handcrafted Campaign levels culminating in The Singularity 6-phase Boss Finale",
+    "Infinite smart-escalating Limitless mode with 8 adaptive Threat Tiers",
+    "New Rush Runner & Siege Closing Ring mechanics + spatial audio & adaptive pulse music"
+  ]
+}

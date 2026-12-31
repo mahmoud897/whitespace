@@ -1,0 +1,79 @@
+import groovy.json.JsonSlurper
+
+plugins {
+    id 'com.android.application'
+}
+
+def versionFile = file("../../version.json")
+def versionMeta = new JsonSlurper().parse(versionFile)
+def wsVersionName = (versionMeta.version ?: "2.0.0").toString()
+def wsVersionCode = (versionMeta.build ?: 200) as int
+
+def ksPath = System.getenv("WS_KEYSTORE_PATH")
+def ksPass = System.getenv("WS_KEYSTORE_PASSWORD")
+def ksAlias = System.getenv("WS_KEY_ALIAS")
+def ksKeyPass = System.getenv("WS_KEY_PASSWORD")
+def hasReleaseSigning = ksPath && file(ksPath).exists() && ksPass && ksAlias && ksKeyPass
+
+android {
+    namespace 'com.whitespace.game'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId "com.whitespace.game"
+        minSdk 24
+        targetSdk 35
+        versionCode wsVersionCode
+        versionName wsVersionName
+    }
+
+    buildFeatures {
+        buildConfig = true
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(ksPath)
+                storePassword ksPass
+                keyAlias ksAlias
+                keyPassword ksKeyPass
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig hasReleaseSigning ? signingConfigs.release : signingConfigs.debug
+        }
+        debug {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+tasks.register('syncWebAssets', Sync) {
+    into layout.projectDirectory.dir("src/main/assets/www")
+    from("../../") {
+        include "index.html"
+        include "version.json"
+        include "css/**"
+        include "js/**"
+        include "assets/**"
+    }
+}
+
+preBuild.dependsOn(syncWebAssets)
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.7.0'
+    implementation 'androidx.core:core:1.15.0'
+    implementation 'androidx.webkit:webkit:1.12.1'
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ws_bg">#FAFAFC</color>
+    <color name="ws_ink">#0A0A0F</color>
+    <color name="ws_cobalt">#0057FF</color>
+</resources>

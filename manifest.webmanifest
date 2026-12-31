@@ -1,0 +1,32 @@
+{
+  "name": "WHITESPACE",
+  "short_name": "WHITESPACE",
+  "description": "Find the light. Outpace the void. 10-level Campaign, infinite smart-escalating Limitless mode, ranks, stars, and achievements.",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "portrait-primary",
+  "background_color": "#FAFAFC",
+  "theme_color": "#FAFAFC",
+  "categories": ["games", "arcade"],
+  "icons": [
+    {
+      "src": "assets/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "assets/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

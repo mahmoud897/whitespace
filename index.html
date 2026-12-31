@@ -1,0 +1,444 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#FAFAFC">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="WHITESPACE">
+  <title>WHITESPACE — Find the light. Outpace the void.</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/config.js" defer></script>
+  <script src="js/db.js" defer></script>
+  <script src="js/audio.js" defer></script>
+  <script src="js/progression.js" defer></script>
+  <script src="js/updater.js" defer></script>
+  <script src="js/campaign-ui.js" defer></script>
+  <script src="js/game.js" defer></script>
+</head>
+<body>
+  <canvas id="gameCanvas" aria-label="Whitespace Full-Screen Game Arena"></canvas>
+  <div id="vignetteOverlay" class="vignette-overlay" aria-hidden="true"></div>
+
+  <!-- Boss / Tier / Sudden Death Flash Banner -->
+  <div id="phaseBanner" class="phase-banner hidden" aria-live="polite">PHASE II · ORBIT SIEGE</div>
+
+  <!-- Achievement & Rank Toast Host -->
+  <div id="toastContainer" class="toast-container" aria-live="polite"></div>
+
+  <!-- In-Place OTA Update Banner -->
+  <div id="updateBanner" class="update-banner hidden" role="status">
+    <span id="updateBannerText">Update ready! Install in-place without losing progress.</span>
+    <div class="update-banner-actions">
+      <button id="btnApplyUpdateBanner" type="button" class="mini-primary-btn">UPDATE</button>
+      <button id="btnDismissUpdateBanner" type="button" class="mini-ghost-btn" aria-label="Dismiss update banner">×</button>
+    </div>
+  </div>
+
+  <!-- Whisper-Thin Floating In-Game HUD (Maximizes White Screen Space) -->
+  <header id="hud" class="hud hidden" aria-live="polite">
+    <div class="hud-left">
+      <div id="hudModeBadge" class="hud-pill mode-pill">LVL 1</div>
+      <div id="hudLives" class="hud-lives" aria-label="Lives remaining"></div>
+      <div id="hudCombo" class="hud-combo">×1</div>
+    </div>
+
+    <div class="hud-center">
+      <div class="hud-center-top">
+        <span id="hudTimer" class="hud-timer">01:00</span>
+        <span id="hudQuotaText" class="hud-quota-text">0/16</span>
+        <span id="hudMomentum" class="hud-momentum">1.0×</span>
+      </div>
+      <div class="hud-progress-track" aria-hidden="true">
+        <div id="hudLevelProgress" class="hud-progress-fill"></div>
+      </div>
+      <div id="hudPrompt" class="hud-prompt">GET READY</div>
+      <div class="hud-iter-track" aria-hidden="true">
+        <div id="hudIterBar" class="hud-iter-fill"></div>
+      </div>
+    </div>
+
+    <div class="hud-right">
+      <span id="hudScore" class="hud-score">0</span>
+      <button id="btnMuteHud" type="button" class="icon-btn" aria-label="Toggle Sound" title="Mute / Unmute (M)">
+        <svg id="iconSoundOn" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+        </svg>
+        <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+          <line x1="23" y1="9" x2="17" y2="15"></line>
+          <line x1="17" y1="9" x2="23" y2="15"></line>
+        </svg>
+      </button>
+      <button id="btnPauseHud" type="button" class="icon-btn" aria-label="Pause Game" title="Pause (P / Esc)">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <line x1="9" y1="5" x2="9" y2="19"></line>
+          <line x1="15" y1="5" x2="15" y2="19"></line>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Thumb-Friendly Floating Whiteout Pulse Button -->
+  <button id="btnPulse" type="button" class="pulse-fab hidden" title="Whiteout Pulse (Space or Right-Click)">
+    <span id="pulseFill" class="pulse-fab-fill"></span>
+    <span class="pulse-fab-inner">
+      <strong>PULSE</strong>
+      <small id="pulsePct">100%</small>
+    </span>
+  </button>
+
+  <!-- Countdown Overlay -->
+  <div id="overlayCountdown" class="countdown-overlay hidden" aria-live="assertive">
+    <div id="countdownNumber" class="countdown-number">3</div>
+    <div id="countdownSubtitle" class="countdown-subtitle">LEVEL 1 · AWAKENING</div>
+  </div>
+
+  <!-- Landing Hub Overlay -->
+  <section id="overlayMenu" class="overlay menu-overlay" aria-label="Whitespace Hub">
+    <div class="hub-card">
+      <!-- Top Profile Bar -->
+      <div class="hub-profile-bar">
+        <div class="rank-pill-wrap">
+          <span id="hubRankBadge" class="rank-badge">BRONZE</span>
+          <div class="rank-meta">
+            <strong id="hubRankTitle">Spark Seeker · Lv.1</strong>
+            <div class="xp-track"><div id="hubXpFill" class="xp-fill"></div></div>
+            <span id="hubXpLabel" class="xp-label">0 / 1,000 XP → SILVER</span>
+          </div>
+        </div>
+        <div class="hub-counters">
+          <button id="btnOpenAchievements" type="button" class="counter-chip" title="Achievements & Ranks">
+            <span aria-hidden="true">★</span>
+            <span id="hubStarsCount">0/30</span>
+          </button>
+          <button id="btnOpenData" type="button" class="counter-chip" title="Install App, Updates & Save Data">
+            <span aria-hidden="true">⚙</span>
+            <span id="hubVersionTag">v2.0.0</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Brand Hero -->
+      <div class="hero-brand">
+        <div class="brand-emblem" aria-hidden="true">
+          <span class="emblem-dot d1"></span>
+          <span class="emblem-ring"></span>
+          <span class="emblem-dot d2"></span>
+        </div>
+        <h1 class="hero-title">
+          <span class="title-white">WHITE</span><span class="title-space">SPACE</span>
+        </h1>
+        <p class="hero-tagline">Find the light. Outpace the void. 10 levels + ∞ Limitless.</p>
+      </div>
+
+      <!-- Primary Mode Launchers -->
+      <div class="mode-grid">
+        <button id="btnPlayCampaign" type="button" class="mode-btn mode-campaign">
+          <span class="mode-eyebrow">CAMPAIGN · 10 LEVELS</span>
+          <strong id="btnPlayCampaignLabel">PLAY CAMPAIGN · LVL 1</strong>
+          <small id="btnPlayCampaignSub">AWAKENING · 01:00 · Quota 16</small>
+        </button>
+
+        <button id="btnPlayLimitless" type="button" class="mode-btn mode-limitless">
+          <span class="mode-eyebrow">∞ ENDLESS CLIMB</span>
+          <strong>LIMITLESS MODE</strong>
+          <small id="btnLimitlessSub">No timer · Smart adaptive AI</small>
+        </button>
+      </div>
+
+      <!-- Secondary Navigation -->
+      <div class="nav-row">
+        <button id="btnOpenCampaign" type="button" class="nav-pill-btn">LEVEL MAP (1–10)</button>
+        <button id="btnOpenTrophies" type="button" class="nav-pill-btn">
+          ACHIEVEMENTS <span id="hubAchCount" class="pill-count">0/20</span>
+        </button>
+        <button id="btnOpenInstall" type="button" class="nav-pill-btn">PHONE &amp; UPDATES</button>
+      </div>
+
+      <!-- Difficulty & Quick Toggles -->
+      <div class="hub-controls">
+        <div class="segmented-control" role="group" aria-label="Select difficulty">
+          <button type="button" class="seg-btn" data-difficulty="chill">Chill <span>(5♥)</span></button>
+          <button type="button" class="seg-btn active" data-difficulty="standard">Standard <span>(3♥)</span></button>
+          <button type="button" class="seg-btn" data-difficulty="insane">Insane <span>(2♥)</span></button>
+        </div>
+
+        <div class="toggle-strip">
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggleSound" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-text">SFX</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggleMusic" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-text">Pulse</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggleShake" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-text">Shake</span>
+          </label>
+          <label class="toggle-chip">
+            <input type="checkbox" id="toggleHaptics" checked>
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span class="toggle-text">Vibrate</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Bests Row -->
+      <div class="bests-bar">
+        <div class="best-item">
+          <span class="best-label">BEST SCORE</span>
+          <span id="statBestScore" class="best-value">0</span>
+        </div>
+        <div class="best-divider" aria-hidden="true"></div>
+        <div class="best-item">
+          <span class="best-label">CAMPAIGN</span>
+          <span id="statBestLevel" class="best-value">1/10</span>
+        </div>
+        <div class="best-divider" aria-hidden="true"></div>
+        <div class="best-item">
+          <span class="best-label">FASTEST TAP</span>
+          <span id="statBestReaction" class="best-value">—</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 10-Level Campaign Map Modal -->
+  <section id="modalCampaign" class="overlay sub-modal hidden" aria-label="Campaign Level Map">
+    <div class="modal-card wide-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">CAMPAIGN</span>
+          <h2 class="modal-title">10 Levels of Void</h2>
+        </div>
+        <div class="modal-header-right">
+          <span id="campaignTotalStars" class="star-total-pill">0 / 30 ★</span>
+          <button type="button" class="close-x" data-close-modal aria-label="Close">×</button>
+        </div>
+      </div>
+      <div id="campaignGrid" class="campaign-grid"></div>
+    </div>
+  </section>
+
+  <!-- Achievements & Ranks Modal -->
+  <section id="modalAchievements" class="overlay sub-modal hidden" aria-label="Achievements and Ranks">
+    <div class="modal-card wide-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">PROGRESSION</span>
+          <h2 class="modal-title">Ranks &amp; Trophy Room</h2>
+        </div>
+        <button type="button" class="close-x" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div id="ranksRail" class="ranks-rail"></div>
+      <div id="achSummary" class="section-subhead">0 / 20 UNLOCKED · 0 XP</div>
+      <div id="achievementsList" class="ach-grid"></div>
+    </div>
+  </section>
+
+  <!-- Phone Install, OTA Updates & Database Modal -->
+  <section id="modalData" class="overlay sub-modal hidden" aria-label="Phone Install, Updates and Database">
+    <div class="modal-card wide-card">
+      <div class="modal-header-row">
+        <div>
+          <span class="eyebrow">SYSTEM &amp; BACKUP</span>
+          <h2 class="modal-title">Phone App, Updates &amp; Save DB</h2>
+        </div>
+        <button type="button" class="close-x" data-close-modal aria-label="Close">×</button>
+      </div>
+
+      <div class="sys-grid">
+        <div class="sys-box">
+          <h3>Install &amp; OTA Updates</h3>
+          <p id="updateVersionInfo" class="sys-meta">Installed: v2.0.0</p>
+          <p id="iosInstallHint" class="sys-hint hidden">On iPhone/iPad Safari: tap <strong>Share → Add to Home Screen</strong> to install full-screen!</p>
+          <button id="btnInstallPwa" type="button" class="primary-btn small-btn hidden">INSTALL ON PHONE</button>
+          <label class="field-label" for="inputUpdateUrl">GitHub Repo / Pages URL (optional override)</label>
+          <div class="inline-field">
+            <input id="inputUpdateUrl" type="text" placeholder="mahmoud897/whitespace" autocomplete="off">
+            <button id="btnSaveUpdateUrl" type="button" class="secondary-btn small-inline">SAVE</button>
+          </div>
+          <div class="btn-row">
+            <button id="btnCheckUpdates" type="button" class="secondary-btn small-btn">CHECK UPDATES</button>
+            <button id="btnApplyUpdateModal" type="button" class="primary-btn small-btn hidden">INSTALL UPDATE</button>
+          </div>
+          <p id="updateStatusText" class="sys-status">Updates keep 100% of your levels, stars, XP, and achievements intact.</p>
+        </div>
+
+        <div class="sys-box">
+          <h3>Persistent Database</h3>
+          <p id="dbEngineStatus" class="sys-meta">IndexedDB + Mirror</p>
+          <p id="dbStatsSummary" class="sys-meta muted-meta">Runs: 0</p>
+          <div class="btn-row">
+            <button id="btnExportSave" type="button" class="secondary-btn small-btn">EXPORT BACKUP</button>
+            <button id="btnImportSave" type="button" class="secondary-btn small-btn">IMPORT BACKUP</button>
+            <input id="inputImportSave" type="file" accept="application/json,.json" class="hidden">
+          </div>
+          <p id="dataActionStatus" class="sys-status"></p>
+          <h4 class="mini-head">Recent Runs</h4>
+          <div id="historyList" class="history-list"></div>
+          <button id="btnResetData" type="button" class="danger-ghost-btn">RESET ALL PROGRESS</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Pause Overlay -->
+  <section id="overlayPause" class="overlay hidden" aria-label="Game Paused">
+    <div class="modal-card compact-card">
+      <span class="eyebrow">PAUSED</span>
+      <h2 class="modal-title">Hold your breath.</h2>
+      <p id="pauseSubtitle" class="modal-subtitle">Your run is safe.</p>
+
+      <div class="toggle-strip centered">
+        <label class="toggle-chip">
+          <input type="checkbox" id="toggleSoundPause" checked>
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">SFX</span>
+        </label>
+        <label class="toggle-chip">
+          <input type="checkbox" id="toggleMusicPause" checked>
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Pulse</span>
+        </label>
+        <label class="toggle-chip">
+          <input type="checkbox" id="toggleShakePause" checked>
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Shake</span>
+        </label>
+        <label class="toggle-chip">
+          <input type="checkbox" id="toggleHapticsPause" checked>
+          <span class="toggle-track" aria-hidden="true"></span>
+          <span class="toggle-text">Vibrate</span>
+        </label>
+      </div>
+
+      <div class="btn-stack">
+        <button id="btnResume" type="button" class="primary-btn">RESUME</button>
+        <button id="btnRestartPause" type="button" class="secondary-btn">RESTART</button>
+        <button id="btnMenuPause" type="button" class="ghost-btn">MAIN HUB</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Level Complete Overlay -->
+  <section id="overlayLevelComplete" class="overlay hidden" aria-label="Level Complete">
+    <div class="modal-card result-card">
+      <span class="eyebrow emerald">LIGHT SECURED</span>
+      <h2 id="lcTitle" class="modal-title">LEVEL 1 CLEARED!</h2>
+      <div id="lcStarsRow" class="result-stars" aria-label="Stars earned"></div>
+      <div id="lcGradeBadge" class="grade-pill">GRADE A</div>
+      <p id="lcSubtitle" class="modal-subtitle">Quota filled before the void closed in.</p>
+
+      <div class="xp-gain-box">
+        <div class="xp-gain-row">
+          <strong id="lcXpGain">+0 XP</strong>
+          <span id="lcRankStatus">BRONZE</span>
+        </div>
+        <div class="xp-track"><div id="lcXpFill" class="xp-fill"></div></div>
+      </div>
+
+      <div class="stats-grid stats-grid-3">
+        <div class="stat-cell">
+          <span class="stat-cell-label">SCORE</span>
+          <span id="lcScore" class="stat-cell-value">0</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">ACCURACY</span>
+          <span id="lcAccuracy" class="stat-cell-value">100%</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">TIME LEFT</span>
+          <span id="lcTimeLeft" class="stat-cell-value">00:00</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">MAX COMBO</span>
+          <span id="lcCombo" class="stat-cell-value">×1</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">AVG TAP</span>
+          <span id="lcReaction" class="stat-cell-value">—</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">WAVES</span>
+          <span id="lcCleared" class="stat-cell-value">0</span>
+        </div>
+      </div>
+
+      <div class="btn-stack">
+        <button id="btnNextLevel" type="button" class="primary-btn">NEXT LEVEL</button>
+        <div class="btn-row">
+          <button id="btnReplayLevel" type="button" class="secondary-btn">REPLAY</button>
+          <button id="btnMenuLc" type="button" class="ghost-btn">HUB</button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Game Over / Limitless Summary Overlay -->
+  <section id="overlayGameOver" class="overlay hidden" aria-label="Run Complete">
+    <div class="modal-card result-card">
+      <div class="go-header-row">
+        <span id="goEyebrow" class="eyebrow crimson">VOID CONSUMED</span>
+        <span id="goNewBest" class="new-best-badge hidden">NEW BEST!</span>
+      </div>
+      <h2 id="goTitle" class="modal-title">GAME OVER</h2>
+      <p id="goSubtitle" class="modal-subtitle">Every black dot leaves a pocket of light.</p>
+
+      <div class="xp-gain-box">
+        <div class="xp-gain-row">
+          <strong id="goXpGain">+0 XP</strong>
+          <span id="goRankStatus">BRONZE</span>
+        </div>
+        <div class="xp-track"><div id="goXpFill" class="xp-fill"></div></div>
+      </div>
+
+      <div class="stats-grid stats-grid-3">
+        <div class="stat-cell">
+          <span class="stat-cell-label">SCORE</span>
+          <span id="goScore" class="stat-cell-value">0</span>
+        </div>
+        <div class="stat-cell">
+          <span id="goPrimaryLabel" class="stat-cell-label">LEVEL</span>
+          <span id="goLevel" class="stat-cell-value">1</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">WAVES</span>
+          <span id="goCleared" class="stat-cell-value">0</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">ACCURACY</span>
+          <span id="goAccuracy" class="stat-cell-value">0%</span>
+        </div>
+        <div class="stat-cell">
+          <span class="stat-cell-label">MAX COMBO</span>
+          <span id="goCombo" class="stat-cell-value">×1</span>
+        </div>
+        <div class="stat-cell">
+          <span id="goFastestLabel" class="stat-cell-label">FASTEST</span>
+          <span id="goFastest" class="stat-cell-value">—</span>
+        </div>
+      </div>
+
+      <div class="btn-stack">
+        <button id="btnRetryLevel" type="button" class="primary-btn">TRY AGAIN</button>
+        <div class="btn-row">
+          <button id="btnOpenMapGo" type="button" class="secondary-btn">LEVEL MAP</button>
+          <button id="btnMenuGo" type="button" class="ghost-btn">HUB</button>
+        </div>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
