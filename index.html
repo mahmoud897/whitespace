@@ -56,6 +56,7 @@
       </div>
 
       <div class="hud-group-right">
+        <span id="hudPaceDelta" class="hud-pace-delta hidden"></span>
         <span id="hudScore" class="hud-score">0</span>
         <button id="btnMuteHud" type="button" class="hud-icon-btn desk-only" aria-label="Toggle Sound" title="Mute (M)">
           <svg id="iconSoundOn" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -79,6 +80,7 @@
 
     <div class="hud-progress-track" aria-hidden="true">
       <div id="hudLevelProgress" class="hud-progress-fill"></div>
+      <div id="hudPbMarker" class="hud-pb-marker hidden"></div>
     </div>
 
     <div class="hud-directive-row">
@@ -164,6 +166,16 @@
             <span class="limitless-arrow" aria-hidden="true">›</span>
           </button>
 
+          <!-- Daily Seeded Trial Card -->
+          <button id="btnPlayDaily" type="button" class="daily-card">
+            <div class="daily-left">
+              <span class="daily-eyebrow">◈ DAILY SEEDED TRIAL</span>
+              <strong id="dailyModifierTag">TODAY · TRIAL</strong>
+              <span id="btnDailySub" class="daily-sub">90s · 28 waves · +250 first clear XP</span>
+            </div>
+            <span id="dailyStreakPill" class="daily-streak-pill">0d</span>
+          </button>
+
           <!-- Difficulty Segmented Switch -->
           <div class="diff-block">
             <div class="segmented-control" role="group" aria-label="Difficulty">
@@ -246,7 +258,7 @@
               <span class="eyebrow">GUIDE &amp; SYSTEM</span>
               <h2 class="tab-title">More &amp; Settings</h2>
             </div>
-            <span id="hubVersionTag" class="version-pill">v2.1.0</span>
+            <span id="hubVersionTag" class="version-pill">v2.2.0</span>
           </div>
 
           <!-- Controls & Audio -->
@@ -273,7 +285,17 @@
                 <span>Show Briefing Before Levels</span>
                 <span class="switch"><input type="checkbox" id="toggleBriefings" checked><span class="switch-track"></span></span>
               </label>
+              <label class="setting-row">
+                <span>Colorblind-Safe Palette</span>
+                <span class="switch"><input type="checkbox" id="toggleColorblind"><span class="switch-track"></span></span>
+              </label>
+              <label class="setting-row">
+                <span>Left-Handed Pulse Button</span>
+                <span class="switch"><input type="checkbox" id="toggleLeftHanded"><span class="switch-track"></span></span>
+              </label>
             </div>
+            <div class="field-label">Canvas Theme</div>
+            <div id="themePicker" class="theme-grid"></div>
           </div>
 
           <!-- Interactive Visual Field Guide -->
@@ -286,7 +308,7 @@
           <!-- Phone Updates -->
           <div class="info-card">
             <h3 class="info-card-title">Phone App &amp; Updates</h3>
-            <p id="updateVersionInfo" class="sys-meta">Installed: v2.1.0</p>
+            <p id="updateVersionInfo" class="sys-meta">Installed: v2.2.0</p>
             <p id="iosInstallHint" class="sys-hint hidden">On iPhone/iPad Safari: tap <strong>Share → Add to Home Screen</strong>.</p>
             <button id="btnInstallPwa" type="button" class="primary-btn small-btn hidden">INSTALL ON PHONE</button>
             <label class="field-label" for="inputUpdateUrl">GitHub Repo / Pages URL (optional override)</label>
@@ -454,6 +476,7 @@
           <div class="stat-cell"><span>AVG TAP</span><strong id="lcReaction">—</strong></div>
           <div class="stat-cell"><span>WAVES</span><strong id="lcCleared">0</strong></div>
         </div>
+        <div id="lcStyleStats" class="style-strip"></div>
       </div>
 
       <div class="sheet-footer">
@@ -495,6 +518,7 @@
           <div class="stat-cell"><span>MAX COMBO</span><strong id="goCombo">×1</strong></div>
           <div class="stat-cell"><span id="goFastestLabel">FASTEST</span><strong id="goFastest">—</strong></div>
         </div>
+        <div id="goStyleStats" class="style-strip"></div>
       </div>
 
       <div class="sheet-footer">

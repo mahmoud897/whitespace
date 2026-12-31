@@ -1,9 +1,52 @@
-/* WHITESPACE v2.1.0 — XP Breakdown, Ranks, 3-Star Mastery & Achievement Evaluation */
+/* WHITESPACE v2.2.0 — XP Breakdown, Daily Seed PRNG, Ranks, 3-Star Mastery & Achievements */
 (() => {
   'use strict';
 
   const WS = (window.WS = window.WS || {});
   const CFG = WS.CONFIG;
+
+  function getLocalDateKey(date = new Date()) {
+    const y = date.getFullYear();
+    const m = String(date.getMonth() + 1).padStart(2, '0');
+    const d = String(date.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+
+  function hashString(str) {
+    let h = 2166136261 >>> 0;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    return h >>> 0;
+  }
+
+  function createSeededRng(seed) {
+    let a = (seed >>> 0) || 1;
+    return () => {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function getDailySeedInfo(date = new Date()) {
+    const dateKey = getLocalDateKey(date);
+    const seed = hashString(`WHITESPACE_DAILY_${dateKey}`);
+    const mods = CFG.DAILY_MODIFIERS || [];
+    const modifier = mods.length > 0 ? mods[seed % mods.length] : null;
+    const months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+    const dayCode = `${months[date.getMonth()]} ${date.getDate()}`;
+    return { dateKey, seed, dayCode, modifier };
+  }
+
+  function isThemeUnlocked(themeCfg, snapshot) {
+    if (!themeCfg) return false;
+    const xp = snapshot && snapshot.profile ? (snapshot.profile.xp || 0) : 0;
+    return xp >= (themeCfg.minXp || 0);
+  }
 
   function xpForPlayerLevel(level) {
     const l = Math.max(1, Math.floor(level));
@@ -90,7 +133,8 @@
     const starBonus = (result.stars || 0) * (90 + levelCfg.level * 18);
     const speedBonus = result.cleared ? Math.round((result.timeLeft || 0) * 6) : 0;
     const accBonus = (result.accuracy || 0) >= 92 ? 120 : (result.accuracy || 0) >= 82 ? 50 : 0;
-    const rawTotal = base + waveXp + starBonus + speedBonus + accBonus;
+    const masteryBonus = Math.min(180, (result.pureHits || 0) * 4 + (result.grazes || 0) * 3);
+    const rawTotal = base + waveXp + starBonus + speedBonus + accBonus + masteryBonus;
     const total = Math.max(20, Math.round(rawTotal * diffMult));
 
     const items = [
@@ -100,8 +144,9 @@
     if (starBonus > 0) items.push({ label: `Stars (${result.stars}★)`, value: starBonus });
     if (speedBonus > 0) items.push({ label: 'Speed', value: speedBonus });
     if (accBonus > 0) items.push({ label: 'Accuracy', value: accBonus });
-    if (Math.abs(diffMult - 1) > 0.01) {
-      items.push({ label: `Diff ×${diffMult.toFixed(2)}`, value: total - rawTotal });
+    if (masteryBonus > 0) items.push({ label: 'Pure & Graze', value: masteryBonus });
+    if (total !== rawTotal) {
+      items.push({ label: Math.abs(diffMult - 1) > 0.01 ? `Diff ×${diffMult.toFixed(2)}` : 'Adj', value: total - rawTotal });
     }
     return { total, rawTotal, diffMult, items };
   }
@@ -111,17 +156,39 @@
     const tierBonus = (result.tierReached || 1) * 55;
     const comboBonus = Math.min(400, (result.maxCombo || 0) * 8);
     const timeBonus = Math.round((result.timeSec || 0) * 1.2);
-    const rawTotal = waveXp + tierBonus + comboBonus + timeBonus;
+    const masteryBonus = Math.min(180, (result.pureHits || 0) * 4 + (result.grazes || 0) * 3);
+    const rawTotal = waveXp + tierBonus + comboBonus + timeBonus + masteryBonus;
     const total = Math.max(25, Math.round(rawTotal * diffMult));
 
     const items = [
       { label: `Waves (${result.wavesCleared || 0})`, value: waveXp },
       { label: `Tier ${result.tierReached || 1}`, value: tierBonus },
-      { label: `Combo`, value: comboBonus },
+      { label: 'Combo', value: comboBonus },
       { label: 'Survival', value: timeBonus }
     ];
-    if (Math.abs(diffMult - 1) > 0.01) {
-      items.push({ label: `Mult ×${diffMult.toFixed(2)}`, value: total - rawTotal });
+    if (masteryBonus > 0) items.push({ label: 'Pure & Graze', value: masteryBonus });
+    if (total !== rawTotal) {
+      items.push({ label: Math.abs(diffMult - 1) > 0.01 ? `Mult ×${diffMult.toFixed(2)}` : 'Adj', value: total - rawTotal });
+    }
+    return { total, rawTotal, diffMult, items };
+  }
+
+  function computeDailyXpDetailed(result, firstDailyToday, diffMult = 1.0) {
+    const waveXp = (result.wavesCleared || 0) * 16;
+    const masteryBonus = Math.min(200, (result.pureHits || 0) * 5 + (result.grazes || 0) * 4);
+    const clearBonus = result.cleared ? 200 : 80;
+    const dailyBonus = firstDailyToday ? 250 : 0;
+    const rawTotal = clearBonus + waveXp + masteryBonus + dailyBonus;
+    const total = Math.max(25, Math.round(rawTotal * diffMult));
+
+    const items = [
+      { label: result.cleared ? 'Daily Clear' : 'Daily Run', value: clearBonus },
+      { label: `Waves (${result.wavesCleared || 0})`, value: waveXp }
+    ];
+    if (masteryBonus > 0) items.push({ label: 'Pure & Graze', value: masteryBonus });
+    if (dailyBonus > 0) items.push({ label: 'First Today', value: dailyBonus });
+    if (total !== rawTotal) {
+      items.push({ label: Math.abs(diffMult - 1) > 0.01 ? `Diff ×${diffMult.toFixed(2)}` : 'Adj', value: total - rawTotal });
     }
     return { total, rawTotal, diffMult, items };
   }
@@ -172,10 +239,20 @@
     check('limitless_25', snapshot.limitless.bestWave >= 25 || (runContext.mode === 'limitless' && runContext.wave >= 25));
     check('limitless_50', snapshot.limitless.bestWave >= 50 || (runContext.mode === 'limitless' && runContext.wave >= 50));
 
+    check('pure_architect', (runContext.pureHits || 0) >= 15);
+    check('edge_dancer', (p.totalGrazes || 0) >= 25);
+    check('ribbon_weaver', (p.totalSlices || 0) >= 15);
+    check('daily_ritual', runContext.mode === 'daily' && Boolean(runContext.finishedRun));
+
     return unlockedIds;
   }
 
   WS.Progression = {
+    getLocalDateKey,
+    hashString,
+    createSeededRng,
+    getDailySeedInfo,
+    isThemeUnlocked,
     xpForPlayerLevel,
     getPlayerLevelInfo,
     getRankForXp,
@@ -185,6 +262,7 @@
     computeCampaignXpDetailed,
     computeLimitlessXp,
     computeLimitlessXpDetailed,
+    computeDailyXpDetailed,
     evaluateAchievements
   };
 })();

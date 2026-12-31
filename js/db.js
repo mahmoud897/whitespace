@@ -1,4 +1,4 @@
-/* WHITESPACE v2.0.0 — Versioned IndexedDB Store + localStorage Mirror + Backup */
+/* WHITESPACE v2.2.0 — Versioned IndexedDB Store + localStorage Mirror + Backup */
 (() => {
   'use strict';
 
@@ -23,9 +23,18 @@
       totalDotsPurged: 0,
       totalSiegeBreaks: 0,
       totalRunnerCatches: 0,
+      totalPureHits: 0,
+      totalGrazes: 0,
+      totalSlices: 0,
       totalPlaySeconds: 0,
       maxPulseClear: 0,
       maxComboEver: 0,
+      dailyStreak: 0,
+      lastDailyDate: '',
+      dailyBestDate: '',
+      dailyBestScore: 0,
+      dailyBestWaves: 0,
+      dailyPaceSplits: [],
       settings: {
         soundEnabled: true,
         musicEnabled: true,
@@ -33,6 +42,9 @@
         hapticsEnabled: true,
         showBriefings: true,
         difficulty: 'standard',
+        theme: 'paper',
+        colorblindMode: false,
+        pulseHand: 'right',
         updateUrl: ''
       }
     };
@@ -49,6 +61,7 @@
       bestAccuracy: 0,
       bestTimeLeft: 0,
       bestCombo: 0,
+      bestPaceSplits: [],
       attempts: 0,
       clears: 0,
       lastPlayedAt: null
@@ -63,6 +76,7 @@
       bestTimeSec: 0,
       bestTier: 1,
       bestCombo: 0,
+      bestPaceSplits: [],
       totalRuns: 0,
       lastPlayedAt: null
     };
@@ -363,11 +377,15 @@
       }
     }
 
+    const prevBestScore = rec.bestScore || 0;
     if ((result.stars || 0) > (rec.stars || 0)) rec.stars = result.stars;
-    if ((result.score || 0) > (rec.bestScore || 0)) rec.bestScore = Math.floor(result.score);
+    if ((result.score || 0) > prevBestScore) rec.bestScore = Math.floor(result.score);
     if ((result.accuracy || 0) > (rec.bestAccuracy || 0)) rec.bestAccuracy = Math.round(result.accuracy);
     if ((result.timeLeft || 0) > (rec.bestTimeLeft || 0)) rec.bestTimeLeft = Math.round(result.timeLeft * 10) / 10;
     if ((result.maxCombo || 0) > (rec.bestCombo || 0)) rec.bestCombo = result.maxCombo;
+    if (Array.isArray(result.paceSplits) && result.paceSplits.length > 0 && ((result.score || 0) >= prevBestScore || !Array.isArray(rec.bestPaceSplits) || rec.bestPaceSplits.length === 0)) {
+      rec.bestPaceSplits = result.paceSplits.slice();
+    }
 
     const gradeOrder = { '': 0, C: 1, B: 2, A: 3, S: 4 };
     if ((gradeOrder[result.grade || ''] || 0) > (gradeOrder[rec.bestGrade || ''] || 0)) {
@@ -390,16 +408,63 @@
     l.totalRuns = (l.totalRuns || 0) + 1;
     l.lastPlayedAt = new Date().toISOString();
     let newRecord = false;
+    const prevBestScore = l.bestScore || 0;
     if ((result.wave || 0) > (l.bestWave || 0)) { l.bestWave = result.wave; newRecord = true; }
-    if ((result.score || 0) > (l.bestScore || 0)) { l.bestScore = Math.floor(result.score); newRecord = true; }
+    if ((result.score || 0) > prevBestScore) { l.bestScore = Math.floor(result.score); newRecord = true; }
     if ((result.timeSec || 0) > (l.bestTimeSec || 0)) l.bestTimeSec = Math.round(result.timeSec);
     if ((result.tier || 1) > (l.bestTier || 1)) l.bestTier = result.tier;
     if ((result.maxCombo || 0) > (l.bestCombo || 0)) l.bestCombo = result.maxCombo;
+    if (Array.isArray(result.paceSplits) && result.paceSplits.length > 0 && ((result.score || 0) >= prevBestScore || !Array.isArray(l.bestPaceSplits) || l.bestPaceSplits.length === 0)) {
+      l.bestPaceSplits = result.paceSplits.slice();
+    }
 
     writeMirror();
     await putInStore('limitless', l);
     notify();
     return { limitless: l, newRecord };
+  }
+
+  function getYesterdayKey(dateKey) {
+    const m = String(dateKey || '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (!m) return '';
+    const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+    d.setDate(d.getDate() - 1);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+
+  async function saveDailyResult(dateKey, result) {
+    const snap = getSnapshot();
+    const p = snap.profile;
+    const firstDailyToday = p.lastDailyDate !== dateKey;
+    const yesterday = getYesterdayKey(dateKey);
+
+    if (p.lastDailyDate === yesterday) {
+      p.dailyStreak = (p.dailyStreak || 0) + 1;
+    } else if (p.lastDailyDate === dateKey) {
+      p.dailyStreak = Math.max(1, p.dailyStreak || 1);
+    } else {
+      p.dailyStreak = 1;
+    }
+    p.lastDailyDate = dateKey;
+
+    const scoreVal = Math.floor(result.score || 0);
+    const sameDay = p.dailyBestDate === dateKey;
+    const isNewDailyBest = !sameDay || scoreVal > (p.dailyBestScore || 0);
+    if (isNewDailyBest) {
+      p.dailyBestDate = dateKey;
+      p.dailyBestScore = scoreVal;
+      p.dailyBestWaves = Math.max(sameDay ? (p.dailyBestWaves || 0) : 0, result.wavesCleared || 0);
+      if (Array.isArray(result.paceSplits) && result.paceSplits.length > 0) {
+        p.dailyPaceSplits = result.paceSplits.slice();
+      } else if (!sameDay) {
+        p.dailyPaceSplits = [];
+      }
+    }
+
+    writeMirror();
+    await putInStore('profile', p);
+    notify();
+    return { isNewDailyBest, firstDailyToday, streak: p.dailyStreak };
   }
 
   async function unlockAchievement(id) {
@@ -475,6 +540,7 @@
     saveProfile,
     saveLevelResult,
     saveLimitlessResult,
+    saveDailyResult,
     unlockAchievement,
     recordRunHistory,
     exportBackupJson,

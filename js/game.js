@@ -1,19 +1,55 @@
-/* WHITESPACE v2.1.0 — Studio Canvas Animations, Multi-Touch Engine & Guided Flow */
+/* WHITESPACE v2.2.0 — Studio Canvas Engine, SLICE Ribbons, Pure/Graze, Daily Trial & Flow Director */
 (() => {
   'use strict';
 
   const WS = (window.WS = window.WS || {});
   const CFG = WS.CONFIG;
-  const COLORS = CFG.COLORS;
+  let rngFn = Math.random;
 
   /* -----------------------------------------------------------------------
-   * Math & Easing Curves
+   * Math, Palette & Easing Curves
    * ----------------------------------------------------------------------- */
   const clamp = (v, min, max) => (v < min ? min : v > max ? max : v);
   const lerp = (a, b, t) => a + (b - a) * t;
-  const rand = (min, max) => min + Math.random() * (max - min);
+  const rand = (min, max) => min + rngFn() * (max - min);
   const randInt = (min, max) => Math.floor(rand(min, max + 1));
   const dist = (x1, y1, x2, y2) => Math.hypot(x2 - x1, y2 - y1);
+
+  function distToSegment(px, py, x1, y1, x2, y2) {
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq <= 0.0001) return Math.hypot(px - x1, py - y1);
+    const t = clamp(((px - x1) * dx + (py - y1) * dy) / lenSq, 0, 1);
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  function hexToRgb(hex) {
+    const s = String(hex || '#0057FF').replace('#', '');
+    if (s.length !== 6) return [0, 87, 255];
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+  }
+
+  let cachedPalKey = '';
+  let cachedPal = null;
+  function getPalette() {
+    const s = (WS.DB && WS.DB.getSnapshot().profile.settings) || {};
+    const themeId = s.theme && CFG.THEMES && CFG.THEMES[s.theme] ? s.theme : 'paper';
+    const cb = Boolean(s.colorblindMode);
+    const key = `${themeId}_${cb ? 1 : 0}`;
+    if (cachedPal && cachedPalKey === key) return cachedPal;
+    const base = (CFG.THEMES && CFG.THEMES[themeId]) || CFG.COLORS;
+    const overrides = cb && CFG.COLORBLIND_OVERRIDES
+      ? (base.darkMode ? CFG.COLORBLIND_OVERRIDES.dark : CFG.COLORBLIND_OVERRIDES.light)
+      : null;
+    const pal = Object.assign({}, CFG.COLORS, base, overrides || {});
+    pal._rgbCobalt = hexToRgb(pal.cobalt);
+    pal._rgbAmber = hexToRgb(pal.amber);
+    pal._rgbCrimson = hexToRgb(pal.crimson);
+    cachedPalKey = key;
+    cachedPal = pal;
+    return pal;
+  }
 
   function easeOutBack(t) {
     const c1 = 1.70158;
@@ -40,20 +76,17 @@
     return `rgb(${r},${g},${b})`;
   }
 
-  const RGB_COBALT = [0, 87, 255];
-  const RGB_AMBER = [245, 158, 11];
-  const RGB_CRIMSON = [239, 68, 68];
-
   function getArcColor(ratio, isRush) {
+    const pal = getPalette();
     if (ratio >= 0.55) {
       return isRush
-        ? lerpRgb(RGB_AMBER, RGB_AMBER, 0)
-        : lerpRgb(RGB_AMBER, RGB_COBALT, (ratio - 0.55) / 0.45);
+        ? pal.amber
+        : lerpRgb(pal._rgbAmber, pal._rgbCobalt, (ratio - 0.55) / 0.45);
     }
     if (ratio >= 0.28) {
-      return lerpRgb(RGB_CRIMSON, RGB_AMBER, (ratio - 0.28) / 0.27);
+      return lerpRgb(pal._rgbCrimson, pal._rgbAmber, (ratio - 0.28) / 0.27);
     }
-    return COLORS.crimson;
+    return pal.crimson;
   }
 
   function formatMMSS(sec) {
@@ -75,7 +108,7 @@
     let total = 0;
     for (let i = 0; i < entries.length; i++) total += entries[i].weight;
     if (total <= 0) return entries[0].key;
-    let roll = Math.random() * total;
+    let roll = rngFn() * total;
     for (let i = 0; i < entries.length; i++) {
       roll -= entries[i].weight;
       if (roll <= 0) return entries[i].key;
@@ -100,6 +133,8 @@
     hudQuotaText: document.getElementById('hudQuotaText'),
     hudMomentum: document.getElementById('hudMomentum'),
     hudLevelProgress: document.getElementById('hudLevelProgress'),
+    hudPbMarker: document.getElementById('hudPbMarker'),
+    hudPaceDelta: document.getElementById('hudPaceDelta'),
     hudPrompt: document.getElementById('hudPrompt'),
     hudIterBar: document.getElementById('hudIterBar'),
     hudScore: document.getElementById('hudScore'),
@@ -136,6 +171,7 @@
     lcCombo: document.getElementById('lcCombo'),
     lcReaction: document.getElementById('lcReaction'),
     lcCleared: document.getElementById('lcCleared'),
+    lcStyleStats: document.getElementById('lcStyleStats'),
     btnNextLevel: document.getElementById('btnNextLevel'),
     btnReplayLevel: document.getElementById('btnReplayLevel'),
     btnMenuLc: document.getElementById('btnMenuLc'),
@@ -157,6 +193,7 @@
     goCombo: document.getElementById('goCombo'),
     goFastestLabel: document.getElementById('goFastestLabel'),
     goFastest: document.getElementById('goFastest'),
+    goStyleStats: document.getElementById('goStyleStats'),
     btnRetryLevel: document.getElementById('btnRetryLevel'),
     btnOpenMapGo: document.getElementById('btnOpenMapGo'),
     btnMenuGo: document.getElementById('btnMenuGo')
@@ -174,13 +211,16 @@
 
   // 'MENU' | 'COUNTDOWN' | 'PLAYING' | 'PAUSED' | 'LEVEL_COMPLETE' | 'GAME_OVER'
   let gameState = 'MENU';
-  let runMode = 'campaign';
+  let runMode = 'campaign'; // 'campaign' | 'limitless' | 'daily'
   let activeLevelCfg = CFG.CAMPAIGN_LEVELS[0];
+  let activeDailyInfo = null;
   let activeDiff = CFG.DIFFICULTIES.standard;
   let bossPhaseIdx = -1;
   let limitlessTierIdx = 0;
   let directorAdapt = 0;
   let suddenDeath = false;
+  let intenseStreak = 0;
+  let justTookDamage = false;
 
   let score = 0;
   let lives = 3;
@@ -201,6 +241,9 @@
   let siegeBreaksRun = 0;
   let runnerCatchesRun = 0;
   let dotsPurgedRun = 0;
+  let pureHitsRun = 0;
+  let grazesRun = 0;
+  let slicesCompletedRun = 0;
   let lastTickSecond = -1;
   let lastIterMode = '';
   let secondLastIterMode = '';
@@ -213,6 +256,17 @@
   let shakePhase = 0;
   let vignetteTimeout = null;
   let bannerTimeout = null;
+
+  // Input Buffering, Coyote Grace & PB Pace Tracking
+  let bufferedTap = null;
+  let holdGraceTimer = 0;
+  let pendingChainTap = null;
+  let pbTargetScore = 0;
+  let pbPaceSplits = [];
+  let runPaceSplits = [];
+  let passedPbMidRun = false;
+  let paceDeltaTimer = 0;
+  let lastSplitIdx = -1;
 
   let hits = 0;
   let clicks = 0;
@@ -230,6 +284,8 @@
   let shockwaves = [];
   let connectors = [];
   let floaters = [];
+  let grazeArcs = [];
+  let warpTraces = [];
   let cursorTrail = [];
   let lastHitPos = null;
   let activePointers = new Map();
@@ -388,6 +444,7 @@
   }
 
   function updateHUD() {
+    const pal = getPalette();
     if (runMode === 'campaign') {
       dom.hudModeBadge.textContent = `CH ${activeLevelCfg.level}`;
       dom.hudTimer.textContent = suddenDeath ? 'SPRINT' : formatMMSS(timeRemaining);
@@ -396,6 +453,27 @@
       const qp = clamp(wavesCleared / activeLevelCfg.quota, 0, 1);
       dom.hudLevelProgress.style.width = `${(qp * 100).toFixed(1)}%`;
       dom.hudLevelProgress.classList.toggle('near-end', qp >= 0.80);
+      if (dom.hudPbMarker) {
+        const showTick = pbTargetScore > 0 || (timeElapsed > 0 && activeLevelCfg.duration > 0);
+        dom.hudPbMarker.classList.toggle('hidden', !showTick);
+        if (showTick) {
+          const timePct = clamp(timeElapsed / Math.max(1, activeLevelCfg.duration), 0, 1) * 100;
+          dom.hudPbMarker.style.left = `${timePct.toFixed(1)}%`;
+        }
+      }
+    } else if (runMode === 'daily') {
+      dom.hudModeBadge.textContent = '◈ DAILY';
+      dom.hudTimer.textContent = suddenDeath ? 'SPRINT' : formatMMSS(timeRemaining);
+      dom.hudTimer.classList.toggle('urgent', suddenDeath || (timeRemaining <= 10 && gameState === 'PLAYING'));
+      dom.hudQuotaText.textContent = `${wavesCleared}/${activeLevelCfg.quota}`;
+      const qp = clamp(wavesCleared / activeLevelCfg.quota, 0, 1);
+      dom.hudLevelProgress.style.width = `${(qp * 100).toFixed(1)}%`;
+      dom.hudLevelProgress.classList.toggle('near-end', qp >= 0.80);
+      if (dom.hudPbMarker) {
+        dom.hudPbMarker.classList.remove('hidden');
+        const timePct = clamp(timeElapsed / Math.max(1, activeLevelCfg.duration), 0, 1) * 100;
+        dom.hudPbMarker.style.left = `${timePct.toFixed(1)}%`;
+      }
     } else {
       const tier = getCurrentLimitlessTier();
       dom.hudModeBadge.textContent = `∞ T${tier.tier}`;
@@ -408,6 +486,17 @@
         : 1;
       dom.hudLevelProgress.style.width = `${(pct * 100).toFixed(1)}%`;
       dom.hudLevelProgress.classList.toggle('near-end', pct >= 0.85);
+      if (dom.hudPbMarker) {
+        const showPb = pbTargetScore > 0;
+        dom.hudPbMarker.classList.toggle('hidden', !showPb);
+        if (showPb) {
+          dom.hudPbMarker.style.left = `${clamp((score / pbTargetScore) * 100, 2, 100).toFixed(1)}%`;
+        }
+      }
+    }
+
+    if (dom.hudPaceDelta && paceDeltaTimer <= 0) {
+      dom.hudPaceDelta.classList.add('hidden');
     }
 
     dom.hudMomentum.textContent = `${rushMomentum.toFixed(1)}×`;
@@ -429,17 +518,17 @@
       dom.hudPrompt.classList.toggle('mode-rush', iteration.mode === 'RUSH' || iteration.mode === 'SIEGE');
       dom.hudPrompt.classList.toggle(
         'mode-special',
-        iteration.mode === 'CHAIN' || iteration.mode === 'HOLD' || iteration.mode === 'CASCADE' || iteration.mode === 'BLINK'
+        iteration.mode === 'CHAIN' || iteration.mode === 'HOLD' || iteration.mode === 'CASCADE' || iteration.mode === 'BLINK' || iteration.mode === 'SLICE'
       );
       dom.hudPrompt.classList.toggle('urgent', ratio < 0.28);
       dom.hudIterBar.style.backgroundColor = iteration.mode === 'OPEN_SPACE'
-        ? COLORS.emerald
+        ? pal.emerald
         : getArcColor(ratio, iteration.mode === 'RUSH');
     } else {
       dom.hudPrompt.textContent = gameState === 'COUNTDOWN' ? 'GET READY' : 'NEXT…';
       dom.hudPrompt.classList.remove('mode-open', 'mode-special', 'mode-rush', 'urgent');
       dom.hudIterBar.style.transform = 'scaleX(1)';
-      dom.hudIterBar.style.backgroundColor = '#D4D4D8';
+      dom.hudIterBar.style.backgroundColor = pal.grid;
     }
   }
 
@@ -471,12 +560,35 @@
     shockwaves.push({ x, y, radius: 8, maxRadius, color, lineWidth, duration, age: 0, fillAlpha });
   }
 
-  function spawnFloater(x, y, text, color = COLORS.ink, size = 14, life = 0.72) {
-    floaters.push({ x, y, vy: -58, text, color, size, life, age: 0 });
+  function spawnFloater(x, y, text, color, size = 14, life = 0.72) {
+    const pal = getPalette();
+    const lift = isCoarsePointer() ? -22 : 0;
+    floaters.push({ x, y: y + lift, vy: -58, text, color: color || pal.floaterInk, size, life, age: 0 });
   }
 
-  function spawnConnector(x1, y1, x2, y2, color = COLORS.cobalt) {
-    connectors.push({ x1, y1, x2, y2, color, life: 0.44, age: 0 });
+  function spawnConnector(x1, y1, x2, y2, color) {
+    connectors.push({ x1, y1, x2, y2, color: color || getPalette().cobalt, life: 0.44, age: 0 });
+  }
+
+  function spawnGrazeArc(x1, y1, x2, y2, color) {
+    const mx = (x1 + x2) * 0.5;
+    const my = (y1 + y2) * 0.5;
+    const dx = x2 - x1;
+    const dy = y2 - y1;
+    const len = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / len;
+    const ny = dx / len;
+    const pts = [
+      { x: x1, y: y1 },
+      { x: lerp(x1, x2, 0.33) + nx * (Math.random() - 0.5) * 14, y: lerp(y1, y2, 0.33) + ny * (Math.random() - 0.5) * 14 },
+      { x: lerp(x1, x2, 0.67) + nx * (Math.random() - 0.5) * 14, y: lerp(y1, y2, 0.67) + ny * (Math.random() - 0.5) * 14 },
+      { x: x2, y: y2 }
+    ];
+    grazeArcs.push({ pts, mx, my, color: color || getPalette().cobalt, life: 0.24, age: 0 });
+  }
+
+  function spawnWarpTrace(x1, y1, x2, y2) {
+    warpTraces.push({ x1, y1, x2, y2, life: 0.52, age: 0 });
   }
 
   function addShake(amount) {
@@ -515,6 +627,18 @@
       if (f.age >= f.life) { floaters.splice(i, 1); continue; }
       f.y += f.vy * dt;
       f.vy *= Math.pow(0.90, dt * 60);
+    }
+    for (let i = grazeArcs.length - 1; i >= 0; i--) {
+      grazeArcs[i].age += dt;
+      if (grazeArcs[i].age >= grazeArcs[i].life) grazeArcs.splice(i, 1);
+    }
+    for (let i = warpTraces.length - 1; i >= 0; i--) {
+      warpTraces[i].age += dt;
+      if (warpTraces[i].age >= warpTraces[i].life) warpTraces.splice(i, 1);
+    }
+    if (paceDeltaTimer > 0) {
+      paceDeltaTimer = Math.max(0, paceDeltaTimer - dt);
+      if (paceDeltaTimer <= 0 && dom.hudPaceDelta) dom.hudPaceDelta.classList.add('hidden');
     }
     for (let i = cursorTrail.length - 1; i >= 0; i--) {
       cursorTrail[i].age += dt;
@@ -562,6 +686,16 @@
         speed: tier.speed * activeDiff.speedMult * (1 + directorAdapt * 0.22),
         telegraph: clamp(tier.telegraph - directorAdapt * 0.05, 0.34, 0.65),
         dotTypes: tier.dotTypes
+      };
+    }
+    if (runMode === 'daily') {
+      const p = clamp(timeElapsed / Math.max(1, activeLevelCfg.duration), 0, 1);
+      const base = lerp(activeLevelCfg.dotStart, activeLevelCfg.dotEnd, Math.pow(p, 0.90));
+      return {
+        dotTarget: Math.round(clamp(base * area * activeDiff.densityMult, 8, Math.round(88 * area))),
+        speed: activeLevelCfg.speed * activeDiff.speedMult,
+        telegraph: clamp(activeLevelCfg.telegraph - p * 0.04, 0.36, 0.62),
+        dotTypes: activeLevelCfg.dotTypes
       };
     }
     const p = clamp(timeElapsed / Math.max(1, activeLevelCfg.duration), 0, 1);
@@ -644,7 +778,8 @@
       siegeTarget: opts.siegeTarget || null,
       siegeStartDist: opts.siegeStartDist || 120,
       phantomTimer: rand(1.1, 2.0),
-      phantomAlpha: 1
+      phantomAlpha: 1,
+      lastGrazeTime: -10
     };
 
     if ((type === 'orbit' || type === 'vortex') && !dot.isSiege && iteration && iteration.targets.length > 0) {
@@ -670,10 +805,14 @@
       ? { left: 10, right: viewW - 10, top: 10, bottom: viewH - 10 }
       : getPlayBounds();
 
-    const living = blackDots.filter((d) => d.state !== 'vanishing' && !d.isSiege).length;
+    let living = 0;
+    for (let i = 0; i < blackDots.length; i++) {
+      const bd = blackDots[i];
+      if (bd.state !== 'vanishing' && !bd.isSiege) living++;
+    }
     if (living < env.dotTarget) {
       const deficit = env.dotTarget - living;
-      if (Math.random() < clamp(dt * (4.2 + deficit * 0.58), 0, 1)) spawnBlackDot();
+      if (rngFn() < clamp(dt * (4.2 + deficit * 0.58), 0, 1)) spawnBlackDot();
     }
 
     for (let i = blackDots.length - 1; i >= 0; i--) {
@@ -714,8 +853,10 @@
           d.phantomTimer -= dt;
           if (d.phantomTimer <= 0.38) d.phantomAlpha = clamp(d.phantomTimer / 0.38, 0.14, 1);
           if (d.phantomTimer <= 0) {
+            const ox = d.x, oy = d.y;
             d.state = 'vanishing'; d.stateTime = 0; d.vanishDuration = 0.16;
-            spawnBlackDot({ type: 'phantom', telegraphDuration: 0.45, radius: d.baseRadius });
+            const nd = spawnBlackDot({ type: 'phantom', telegraphDuration: 0.45, radius: d.baseRadius });
+            if (nd) spawnWarpTrace(ox, oy, nd.x, nd.y);
             continue;
           }
         }
@@ -794,7 +935,9 @@
     }
   }
 
-  function clearDotsInRadius(x, y, radius, burstColor = COLORS.ink, includeSiege = false) {
+  function clearDotsInRadius(x, y, radius, burstColor, includeSiege = false) {
+    const pal = getPalette();
+    const col = burstColor || pal.voidFill || pal.ink;
     let cleared = 0;
     for (let i = blackDots.length - 1; i >= 0; i--) {
       const d = blackDots[i];
@@ -805,7 +948,7 @@
         d.stateTime = 0;
         d.vanishDuration = 0.22;
         d.canSplit = false;
-        spawnParticles(d.x, d.y, 5, burstColor, 60, 200, 'mixed');
+        spawnParticles(d.x, d.y, 5, col, 60, 200, 'mixed');
         cleared++;
       }
     }
@@ -827,16 +970,24 @@
   }
 
   /* -----------------------------------------------------------------------
-   * 9 Challenge Waves With Crystal-Clear Plain-English Directives
+   * 10 Challenge Waves, Ergonomic Safe Spawning & Flow Pacing Director
    * ----------------------------------------------------------------------- */
+  function getPulseFabCenter() {
+    const s = (WS.DB && WS.DB.getSnapshot().profile.settings) || {};
+    const left = s.pulseHand === 'left';
+    return { x: left ? 44 : viewW - 44, y: viewH - 46 };
+  }
+
   function findSafeWhitePosition(radius, existing = [], minSpacing = 110) {
     const b = getPlayBounds();
+    const fab = getPulseFabCenter();
     let best = null;
     let bestScore = -Infinity;
 
     for (let attempt = 0; attempt < 60; attempt++) {
       const x = rand(b.left + radius + 8, b.right - radius - 8);
       const y = rand(b.top + radius + 8, b.bottom - radius - 8);
+      if (attempt < 48 && dist(x, y, fab.x, fab.y) < radius + 62) continue;
       let ok = true;
       for (let i = 0; i < existing.length; i++) {
         if (dist(x, y, existing[i].x, existing[i].y) < minSpacing) { ok = false; break; }
@@ -872,26 +1023,131 @@
     }, extra);
   }
 
+  const INTENSE_MODES = new Set(['SIEGE', 'RUSH', 'BLINK', 'SLICE']);
+  const BREATHER_MODES = new Set(['SINGLE', 'MULTI', 'OPEN_SPACE']);
+
   function chooseMode() {
     let entries;
     if (runMode === 'limitless') {
       const tier = getCurrentLimitlessTier();
       entries = tier.modes.map((k) => ({ key: k, weight: k === 'SINGLE' ? 10 : k === 'MULTI' ? 28 : 18 }));
+    } else if (runMode === 'daily') {
+      const sw = (activeDailyInfo && activeDailyInfo.modifier && activeDailyInfo.modifier.sliceWeight) || 18;
+      entries = [
+        { key: 'MULTI', weight: 24 },
+        { key: 'OPEN_SPACE', weight: 14 },
+        { key: 'CHAIN', weight: 14 },
+        { key: 'HOLD', weight: 10 },
+        { key: 'CASCADE', weight: 14 },
+        { key: 'BLINK', weight: 16 },
+        { key: 'RUSH', weight: 16 },
+        { key: 'SIEGE', weight: 16 },
+        { key: 'SLICE', weight: sw }
+      ];
     } else {
       const bp = getActiveBossPhase();
       entries = bp ? bp.modes.map((k) => ({ key: k, weight: 20 })) : activeLevelCfg.modes;
     }
+
     const blocked = (lastIterMode && lastIterMode === secondLastIterMode) ? lastIterMode : null;
-    const filtered = entries.filter((e) => e.weight > 0 && e.key !== blocked);
+    let filtered = entries.filter((e) => e.weight > 0 && e.key !== blocked);
+
+    // Flow Pacing Director: mercy breather after damage & natural pacing valleys
+    if (justTookDamage) {
+      const safe = filtered.filter((e) => e.key !== 'SIEGE');
+      if (safe.length) {
+        filtered = safe.map((e) => BREATHER_MODES.has(e.key) ? { key: e.key, weight: e.weight * 2.1 } : e);
+      }
+      justTookDamage = false;
+    } else if (intenseStreak >= 4) {
+      const calm = filtered.filter((e) => !INTENSE_MODES.has(e.key));
+      if (calm.length) filtered = calm;
+    }
+
     const chosen = weightedPick(filtered.length ? filtered : entries);
+    if (INTENSE_MODES.has(chosen)) intenseStreak++;
+    else intenseStreak = 0;
+
     secondLastIterMode = lastIterMode;
     lastIterMode = chosen;
     return chosen;
   }
 
+  function checkVoidGraze(x, y, maxGap = 24) {
+    const pal = getPalette();
+    const grazeMult = (runMode === 'daily' && activeDailyInfo && activeDailyInfo.modifier && activeDailyInfo.modifier.grazeMult) || 1.0;
+    let grazed = 0;
+    for (let i = 0; i < blackDots.length && grazed < 2; i++) {
+      const d = blackDots[i];
+      if (d.state !== 'active') continue;
+      if (animTime - (d.lastGrazeTime || -10) < 0.65) continue;
+      const centerDist = dist(x, y, d.x, d.y);
+      const gap = centerDist - d.radius;
+      if (gap >= 0 && gap <= maxGap) {
+        d.lastGrazeTime = animTime;
+        grazed++;
+        grazesRun++;
+        const bonus = Math.round(75 * grazeMult * getComboMultiplier() * rushMomentum * activeDiff.scoreMult);
+        score += bonus;
+        pulseCharge = clamp(pulseCharge + 7 * grazeMult, 0, 100);
+        const angle = Math.atan2(y - d.y, x - d.x);
+        const ex = d.x + Math.cos(angle) * d.radius;
+        const ey = d.y + Math.sin(angle) * d.radius;
+        spawnGrazeArc(ex, ey, x, y, pal.cobalt);
+        spawnParticles((ex + x) * 0.5, (ey + y) * 0.5, 6, pal.cobalt, 70, 200, 'streak');
+        spawnFloater((ex + x) * 0.5, (ey + y) * 0.5 - 12, `GRAZE +${bonus}`, pal.cobalt, 12, 0.58);
+        WS.Audio.playGraze(getPan(x));
+      }
+    }
+    return grazed;
+  }
+
+  function showPaceDelta(delta) {
+    if (!dom.hudPaceDelta) return;
+    const ahead = delta >= 0;
+    const sign = ahead ? '+' : '−';
+    dom.hudPaceDelta.textContent = `${sign}${Math.abs(Math.round(delta)).toLocaleString()} PB`;
+    dom.hudPaceDelta.classList.toggle('ahead', ahead);
+    dom.hudPaceDelta.classList.toggle('behind', !ahead);
+    dom.hudPaceDelta.classList.remove('hidden');
+    paceDeltaTimer = 2.2;
+  }
+
+  function recordAndCheckPaceSplit() {
+    if (runMode === 'limitless') {
+      if (wavesCleared > 0 && wavesCleared % 5 === 0) {
+        const idx = Math.floor(wavesCleared / 5) - 1;
+        if (idx > lastSplitIdx) {
+          lastSplitIdx = idx;
+          runPaceSplits[idx] = Math.round(score);
+          if (pbPaceSplits[idx] > 0) showPaceDelta(score - pbPaceSplits[idx]);
+        }
+      }
+    } else if (activeLevelCfg && activeLevelCfg.quota > 0) {
+      const frac = wavesCleared / activeLevelCfg.quota;
+      const thresholds = [0.25, 0.50, 0.75, 1.0];
+      for (let i = 0; i < thresholds.length; i++) {
+        if (i > lastSplitIdx && frac >= thresholds[i]) {
+          lastSplitIdx = i;
+          runPaceSplits[i] = Math.round(score);
+          if (pbPaceSplits[i] > 0 && i < 3) showPaceDelta(score - pbPaceSplits[i]);
+        }
+      }
+    }
+    if (pbTargetScore > 0 && !passedPbMidRun && score > pbTargetScore) {
+      passedPbMidRun = true;
+      WS.Audio.playPbBreak();
+      showPhaseBanner('NEW PERSONAL BEST!');
+      spawnFloater(viewW * 0.5, viewH * 0.34, 'NEW PB!', getPalette().amber, 19, 1.0);
+    }
+  }
+
   function startNextIteration() {
+    const pal = getPalette();
     holdingTarget = null;
     holdPointerId = null;
+    holdGraceTimer = 0;
+    pendingChainTap = null;
 
     const lvlNum = runMode === 'limitless' ? getCurrentLimitlessTier().tier : activeLevelCfg.level;
     const tm = activeDiff.timerMult * (runMode === 'limitless' ? clamp(1 - directorAdapt * 0.14, 0.80, 1.15) : 1);
@@ -909,8 +1165,8 @@
       duration = clamp((2.4 - lvlNum * 0.10) * tm, 1.15, 2.9);
       promptText = 'TAP THE WHITE CIRCLE';
     } else if (mode === 'MULTI') {
-      const count = lvlNum <= 1 ? (Math.random() < 0.55 ? 2 : 3)
-        : lvlNum <= 3 ? (Math.random() < 0.55 ? 3 : 4)
+      const count = lvlNum <= 1 ? (rngFn() < 0.55 ? 2 : 3)
+        : lvlNum <= 3 ? (rngFn() < 0.55 ? 3 : 4)
           : randInt(3, lvlNum >= 7 ? 5 : 4);
       const r = clamp(31 - count * 1.2 - lvlNum * 0.65, 21, 31) + touchBump;
       const sp = clamp(140 - count * 9, 86, 145);
@@ -956,7 +1212,7 @@
       promptText = `FOLLOW THE HOP · ${totalHops} LEFT`;
       extra = { totalHops, completedHops: 0 };
     } else if (mode === 'BLINK') {
-      const count = (lvlNum >= 7 && Math.random() < 0.5) ? 2 : 1;
+      const count = (lvlNum >= 7 && rngFn() < 0.5) ? 2 : 1;
       const startR = 46 + touchBump;
       for (let i = 0; i < count; i++) {
         const pos = findSafeWhitePosition(startR * 0.8, targets, 128);
@@ -996,27 +1252,93 @@
         if (dot) dot.phase = a;
       }
       promptText = 'SMASH THE CENTER BEACON!';
+    } else if (mode === 'SLICE') {
+      const b = getPlayBounds();
+      const safeL = b.left + 44;
+      const safeR = Math.max(safeL + 120, b.right - 44);
+      const safeT = b.top + 38;
+      const safeB = Math.max(safeT + 140, b.bottom - 52);
+      const nodeCount = (lvlNum >= 8 || (runMode === 'daily' && activeDailyInfo && activeDailyInfo.modifier && activeDailyInfo.modifier.id === 'razor_slice')) ? 4 : 3;
+      const r = 27 + touchBump;
+      const midX = (safeL + safeR) * 0.5;
+      const midY = (safeT + safeB) * 0.5;
+      const spanX = Math.min(260, (safeR - safeL) * 0.78);
+      const spanY = Math.min(220, (safeB - safeT) * 0.62);
+      const baseAngle = rand(0, Math.PI);
+      const dx = Math.cos(baseAngle);
+      const dy = Math.sin(baseAngle);
+      const nx = -dy;
+      const ny = dx;
+      const curveAmp = rand(26, 62) * (rngFn() < 0.5 ? 1 : -1);
+
+      for (let i = 0; i < nodeCount; i++) {
+        const u = i / Math.max(1, nodeCount - 1) - 0.5;
+        const arcOffset = (1 - Math.pow(u * 2, 2)) * curveAmp;
+        const sx = clamp(midX + dx * u * spanX + nx * arcOffset, safeL + r, safeR - r);
+        const sy = clamp(midY + dy * u * spanY + ny * arcOffset, safeT + r, safeB - r);
+        targets.push(makeTarget(sx, sy, r, { sliceIdx: i }));
+      }
+
+      // Guarantee a fair initial corridor by clearing void dots within 44px of segments
+      for (let i = blackDots.length - 1; i >= 0; i--) {
+        const d = blackDots[i];
+        if (d.state === 'vanishing') continue;
+        for (let s = 0; s < targets.length - 1; s++) {
+          if (distToSegment(d.x, d.y, targets[s].x, targets[s].y, targets[s + 1].x, targets[s + 1].y) < 44 + d.baseRadius) {
+            d.state = 'vanishing';
+            d.stateTime = 0;
+            d.vanishDuration = 0.2;
+            d.canSplit = false;
+            break;
+          }
+        }
+      }
+
+      duration = clamp((nodeCount === 4 ? 2.75 : 2.35) * tm, 1.85, 3.6);
+      promptText = 'SLICE ALONG THE LIGHT LINE';
+      extra = { sliceNodes: targets, sliceHitIndex: -1, sliceDir: 0, slicePointerId: null, sliceRibbon: [] };
     }
 
     // Double radar ping entrance
     for (let i = 0; i < targets.length; i++) {
-      const col = mode === 'RUSH' ? COLORS.amber : mode === 'SIEGE' ? COLORS.crimson : COLORS.cobalt;
+      const col = mode === 'RUSH' ? pal.amber : mode === 'SIEGE' ? pal.crimson : pal.cobalt;
       spawnShockwave(targets[i].x, targets[i].y, targets[i].radius * 2.4, col, 2.2, 0.36);
-      spawnShockwave(targets[i].x, targets[i].y, targets[i].radius * 1.65, COLORS.ink, 1.2, 0.24);
+      spawnShockwave(targets[i].x, targets[i].y, targets[i].radius * 1.65, pal.ink, 1.2, 0.24);
     }
 
-    iteration = Object.assign({ mode, targets, duration, timer: duration, startedAt: animTime, promptText }, extra);
+    iteration = Object.assign({
+      mode, targets, duration, timer: duration, coyoteLeft: 0.090, inCoyote: false, startedAt: animTime, promptText
+    }, extra);
 
-    if (!bonusOrb && (Math.random() < 0.14 || (lives < maxLives && timeSinceBonus >= 42))) {
+    if (!bonusOrb && (rngFn() < 0.14 || (lives < maxLives && timeSinceBonus >= 42))) {
       const op = findSafeWhitePosition(24, targets, 90);
       bonusOrb = { x: op.x, y: op.y, radius: 22 + touchBump * 0.5, timer: 2.5, duration: 2.5, phase: rand(0, Math.PI * 2) };
       timeSinceBonus = 0;
-      spawnShockwave(op.x, op.y, 58, COLORS.emerald, 2.4, 0.44);
+      spawnShockwave(op.x, op.y, 58, pal.emerald, 2.4, 0.44);
+    }
+
+    // Consume 95ms input buffer for snappy transitions
+    if (bufferedTap) {
+      const bt = bufferedTap;
+      bufferedTap = null;
+      if (animTime <= bt.expiresAt && mode !== 'HOLD' && mode !== 'OPEN_SPACE' && mode !== 'SLICE') {
+        const pad = isCoarsePointer() ? 11 : 7;
+        for (let i = 0; i < targets.length; i++) {
+          const t = targets[i];
+          if (mode === 'CHAIN' && t.order !== 1) continue;
+          if (!t.hit && dist(bt.x, bt.y, t.x, t.y) <= t.radius + pad) {
+            resolveTargetTap(t, bt.x, bt.y);
+            break;
+          }
+        }
+      }
     }
   }
 
   function completeIteration() {
     if (!iteration) return;
+    const pal = getPalette();
+    const wasClutch = Boolean(iteration.inCoyote);
     wavesCleared++;
     pulseCharge = clamp(pulseCharge + 22, 0, 100);
 
@@ -1025,8 +1347,9 @@
     if (rushMomentum >= 2.0) hitOverdrive = true;
 
     const speedBonus = Math.round(130 * ratioLeft * getComboMultiplier() * rushMomentum * activeDiff.scoreMult);
-    score += speedBonus;
-    WS.Audio.playRoundClear(rushMomentum);
+    score += speedBonus + (wasClutch ? 100 : 0);
+    if (wasClutch) WS.Audio.playClutchSave(getPan(lastHitPos ? lastHitPos.x : viewW * 0.5));
+    else WS.Audio.playRoundClear(rushMomentum);
 
     if (runMode === 'limitless') {
       directorAdapt = clamp(directorAdapt + (ratioLeft > 0.45 ? 0.03 : 0.01), -0.25, 0.35);
@@ -1051,21 +1374,29 @@
 
     const cx = lastHitPos ? lastHitPos.x : viewW * 0.5;
     const cy = lastHitPos ? lastHitPos.y : viewH * 0.5;
-    spawnFloater(cx, cy - 26, `CLEAR +${speedBonus}`, COLORS.emerald, 15, 0.68);
-    spawnShockwave(cx, cy, 88, COLORS.emerald, 2.6, 0.36);
+    spawnFloater(cx, cy - 26, wasClutch ? `CLUTCH! +${speedBonus + 100}` : `CLEAR +${speedBonus}`, wasClutch ? pal.amber : pal.emerald, wasClutch ? 16 : 15, 0.74);
+    spawnShockwave(cx, cy, 88, wasClutch ? pal.amber : pal.emerald, 2.6, 0.36);
+
+    recordAndCheckPaceSplit();
 
     iteration = null;
     const baseBreather = runMode === 'campaign'
       ? clamp(0.36 - activeLevelCfg.level * 0.02, 0.14, 0.34)
-      : clamp(0.32 - limitlessTierIdx * 0.02, 0.14, 0.30);
+      : runMode === 'daily'
+        ? 0.24
+        : clamp(0.32 - limitlessTierIdx * 0.02, 0.14, 0.30);
     iterBreather = Math.max(0.10, baseBreather / (0.85 + rushMomentum * 0.2));
 
     if (runMode === 'campaign' && wavesCleared >= activeLevelCfg.quota && lives > 0) {
       completeCampaignLevel();
+    } else if (runMode === 'daily' && wavesCleared >= activeLevelCfg.quota && lives > 0) {
+      completeDailyTrial();
     }
   }
 
-  function registerValidHit(x, y, stepIdx, rxMs, basePts = 100, color = COLORS.cobalt, customSound = null, targetR = 28) {
+  function registerValidHit(x, y, stepIdx, rxMs, basePts = 100, color, customSound = null, targetR = 28, isPure = false) {
+    const pal = getPalette();
+    const hitColor = color || pal.cobalt;
     combo++;
     if (combo > maxCombo) maxCombo = combo;
     hits++;
@@ -1077,7 +1408,17 @@
 
     const mult = getComboMultiplier();
     const fast = rxMs < 380 ? 45 : 0;
-    const pts = Math.round((basePts + fast) * mult * rushMomentum * activeDiff.scoreMult);
+    let pts = Math.round((basePts + fast) * mult * rushMomentum * activeDiff.scoreMult);
+    let pureBonusActive = false;
+    if (isPure) {
+      pureHitsRun++;
+      pureBonusActive = true;
+      const pureMult = (runMode === 'daily' && activeDailyInfo && activeDailyInfo.modifier && activeDailyInfo.modifier.pureMult) || 1.35;
+      pts = Math.round(pts * pureMult);
+      pulseCharge = clamp(pulseCharge + 6, 0, 100);
+      rushMomentum = Math.min(2.0, rushMomentum + 0.03);
+      if (rushMomentum >= 2.0) hitOverdrive = true;
+    }
     score += pts;
     pulseCharge = clamp(pulseCharge + 14, 0, 100);
 
@@ -1089,25 +1430,35 @@
       WS.Audio.playSiegeBreak(pan);
       hitStopTimer = 0.022;
       addShake(6);
+    } else if (customSound === 'slice') {
+      WS.Audio.playSliceNode(stepIdx, pan);
+    } else if (pureBonusActive) {
+      WS.Audio.playPureHit(stepIdx, combo, pan);
     } else {
       WS.Audio.playHit(stepIdx, combo, pan);
     }
 
     bumpComboUI();
-    spawnHitGhost(x, y, targetR, color);
-    spawnParticles(x, y, customSound ? 18 : 12, color, 90, 290, 'mixed');
-    spawnShockwave(x, y, 76, color, 2.8, 0.32);
+    spawnHitGhost(x, y, targetR, pureBonusActive ? pal.amber : hitColor);
+    spawnParticles(x, y, customSound || pureBonusActive ? 16 : 12, pureBonusActive ? pal.amber : hitColor, 90, 290, 'mixed');
+    spawnShockwave(x, y, pureBonusActive ? 92 : 76, pureBonusActive ? pal.amber : hitColor, pureBonusActive ? 3.2 : 2.8, 0.34);
+    if (pureBonusActive) spawnShockwave(x, y, 56, pal.cobalt, 2.0, 0.24);
     pushDotsAway(x, y, 96, 240);
-    if (lastHitPos) spawnConnector(lastHitPos.x, lastHitPos.y, x, y, color);
+    if (lastHitPos && customSound !== 'slice') spawnConnector(lastHitPos.x, lastHitPos.y, x, y, hitColor);
     lastHitPos = { x, y };
 
-    const txt = rxMs < 340 ? `FAST! +${pts}` : `+${pts}`;
-    spawnFloater(x, y - 16, txt, combo >= 12 ? COLORS.amber : COLORS.ink, combo >= 12 ? 16 : 14, 0.64);
+    if (customSound !== 'slice') {
+      const txt = pureBonusActive ? `PURE! +${pts}` : (rxMs < 340 ? `FAST! +${pts}` : `+${pts}`);
+      spawnFloater(x, y - 16, txt, pureBonusActive ? pal.amber : (combo >= 12 ? pal.amber : pal.floaterInk), pureBonusActive || combo >= 12 ? 16 : 14, 0.66);
+    }
   }
 
   function applyDamage(x, y, reason = '-1 ♥') {
     if (damageGraceTimer > 0 || gameState !== 'PLAYING') return;
+    const pal = getPalette();
     damageGraceTimer = 0.55;
+    justTookDamage = true;
+    intenseStreak = 0;
     lives = Math.max(0, lives - 1);
     livesLost++;
     combo = 0;
@@ -1115,16 +1466,179 @@
     if (runMode === 'limitless') directorAdapt = clamp(directorAdapt - 0.12, -0.25, 0.35);
     holdingTarget = null;
     holdPointerId = null;
+    holdGraceTimer = 0;
+    pendingChainTap = null;
 
     bumpComboUI();
     renderLives('damage');
     addShake(11);
     flashVignette('damage', 440);
-    spawnParticles(x, y, 22, COLORS.crimson, 85, 320, 'mixed');
-    spawnShockwave(x, y, 114, COLORS.crimson, 3.6, 0.40);
-    spawnFloater(x, y - 18, reason, COLORS.crimson, 17, 0.85);
+    spawnParticles(x, y, 22, pal.crimson, 85, 320, 'mixed');
+    spawnShockwave(x, y, 114, pal.crimson, 3.6, 0.40);
+    spawnFloater(x, y - 18, reason, pal.crimson, 17, 0.85);
 
     if (lives <= 0) finishRunFailed();
+  }
+
+  function resolveTargetTap(t, px, py) {
+    if (!iteration || !t || t.hit) return false;
+    const pal = getPalette();
+    const isPure = dist(px, py, t.x, t.y) <= Math.max(11, t.radius * 0.42);
+    const rx = (animTime - iteration.startedAt) * 1000;
+
+    if (iteration.mode === 'CHAIN') {
+      if (t.order === iteration.nextOrder) {
+        t.hit = true;
+        registerValidHit(t.x, t.y, t.order - 1, rx, 125, pal.cobalt, null, t.radius, isPure);
+        checkVoidGraze(px, py, 24);
+        iteration.nextOrder++;
+        const rem = iteration.totalChain - (iteration.nextOrder - 1);
+        if (rem <= 0) {
+          completeIteration();
+        } else {
+          const rest = [];
+          for (let k = iteration.nextOrder; k <= iteration.totalChain; k++) rest.push(k);
+          iteration.promptText = `TAP NEXT: ${rest.join(' → ')}`;
+          if (pendingChainTap && animTime <= pendingChainTap.expiresAt && pendingChainTap.target && !pendingChainTap.target.hit && pendingChainTap.target.order === iteration.nextOrder) {
+            const pt = pendingChainTap;
+            pendingChainTap = null;
+            resolveTargetTap(pt.target, pt.target.x, pt.target.y);
+          }
+        }
+      } else if (t.order === iteration.nextOrder + 1 && !pendingChainTap) {
+        pendingChainTap = { target: t, expiresAt: animTime + 0.065 };
+      } else {
+        t.wrongFlash = 1;
+        iteration.timer = Math.max(0.15, iteration.timer - 0.18);
+        WS.Audio.playWrongOrder(getPan(t.x));
+        spawnFloater(t.x, t.y - 16, `TAP ${iteration.nextOrder} FIRST`, pal.amber, 13, 0.62);
+      }
+      return true;
+    }
+
+    t.hit = true;
+    if (iteration.mode === 'RUSH') {
+      runnerCatchesRun++;
+      registerValidHit(t.x, t.y, 6, rx, 240, pal.amber, 'rush', t.radius, isPure);
+      checkVoidGraze(px, py, 24);
+      completeIteration();
+      return true;
+    }
+    if (iteration.mode === 'SIEGE') {
+      siegeBreaksRun++;
+      clearDotsInRadius(t.x, t.y, 260, pal.cobalt, true);
+      registerValidHit(t.x, t.y, 5, rx, 250, pal.cobalt, 'siege', t.radius, isPure);
+      completeIteration();
+      return true;
+    }
+
+    const basePts = iteration.mode === 'BLINK' ? Math.round(125 + clamp(t.radius / t.baseRadius, 0.3, 1) * 120) : 110;
+    const idx = iteration.targets.filter((z) => z.hit).length - 1;
+    registerValidHit(t.x, t.y, idx, rx, basePts, pal.cobalt, null, t.radius, isPure);
+    checkVoidGraze(px, py, 24);
+
+    if (iteration.mode === 'CASCADE') {
+      iteration.completedHops++;
+      const left = iteration.totalHops - iteration.completedHops;
+      if (left <= 0) completeIteration();
+      else {
+        const r = clamp(31 - (activeLevelCfg.level || 1) * 0.5, 24, 31) + (isCoarsePointer() ? 5 : 0);
+        const np = findSafeWhitePosition(r, [{ x: t.x, y: t.y }], 128);
+        const nt = makeTarget(np.x, np.y, r);
+        iteration.targets = [nt];
+        spawnShockwave(nt.x, nt.y, nt.radius * 2.2, pal.cobalt, 2, 0.3);
+        iteration.promptText = `FOLLOW THE HOP · ${left} LEFT`;
+      }
+      return true;
+    }
+
+    const rem = iteration.targets.filter((z) => !z.hit).length;
+    if (rem === 0) completeIteration();
+    else if (iteration.mode === 'MULTI') iteration.promptText = `${rem} WHITE TARGET${rem > 1 ? 'S' : ''} LEFT`;
+    else if (iteration.mode === 'BLINK') iteration.promptText = `${rem} SHRINKING TARGET LEFT`;
+    return true;
+  }
+
+  function checkSlicePoint(pointerId, x, y, prevX, prevY) {
+    if (!iteration || iteration.mode !== 'SLICE' || !iteration.sliceNodes) return false;
+    if (iteration.slicePointerId !== null && iteration.slicePointerId !== pointerId) return false;
+    if (iteration.sliceDir !== 0 && iteration.slicePointerId === null) {
+      iteration.slicePointerId = pointerId;
+    }
+    const pal = getPalette();
+    const nodes = iteration.sliceNodes;
+    const pad = (isCoarsePointer() ? 14 : 9) + 8;
+    let progressed = false;
+
+    if (iteration.sliceDir === 0) {
+      const n0 = nodes[0];
+      const nLast = nodes[nodes.length - 1];
+      if (!n0.hit && distToSegment(n0.x, n0.y, prevX, prevY, x, y) <= n0.radius + pad) {
+        iteration.sliceDir = 1;
+        iteration.sliceHitIndex = 0;
+        iteration.slicePointerId = pointerId;
+        n0.hit = true;
+        progressed = true;
+        registerValidHit(n0.x, n0.y, 0, (animTime - iteration.startedAt) * 1000, 95, pal.cobalt, 'slice', n0.radius, false);
+        checkVoidGraze(n0.x, n0.y, 22);
+      } else if (!nLast.hit && distToSegment(nLast.x, nLast.y, prevX, prevY, x, y) <= nLast.radius + pad) {
+        iteration.sliceDir = -1;
+        iteration.sliceHitIndex = nodes.length - 1;
+        iteration.slicePointerId = pointerId;
+        nLast.hit = true;
+        progressed = true;
+        registerValidHit(nLast.x, nLast.y, 0, (animTime - iteration.startedAt) * 1000, 95, pal.cobalt, 'slice', nLast.radius, false);
+        checkVoidGraze(nLast.x, nLast.y, 22);
+      }
+      if (!progressed) return false;
+      const remStart = nodes.filter((n) => !n.hit).length;
+      if (remStart > 0) iteration.promptText = `SLICE · ${remStart} LEFT`;
+    }
+
+    // Active ribbon collision against void dots & graze edges
+    for (let i = blackDots.length - 1; i >= 0; i--) {
+      const d = blackDots[i];
+      if (d.state !== 'active') continue;
+      const segD = distToSegment(d.x, d.y, prevX, prevY, x, y);
+      if (segD < Math.max(4, d.radius - 3)) {
+        d.hitFlash = 1;
+        WS.Audio.playDamage();
+        iteration.slicePointerId = null;
+        applyDamage(x, y, 'HIT VOID · -1 ♥');
+        return true;
+      }
+      if (segD <= d.radius + 22 && animTime - (d.lastGrazeTime || -10) >= 0.65) {
+        checkVoidGraze(x, y, 22);
+      }
+    }
+
+    while (iteration && iteration.mode === 'SLICE') {
+      const nextIdx = iteration.sliceHitIndex + iteration.sliceDir;
+      if (nextIdx < 0 || nextIdx >= nodes.length) break;
+      const nt = nodes[nextIdx];
+      if (nt.hit || distToSegment(nt.x, nt.y, prevX, prevY, x, y) > nt.radius + pad) break;
+      nt.hit = true;
+      iteration.sliceHitIndex = nextIdx;
+      progressed = true;
+      const stepNum = Math.abs(nextIdx - (iteration.sliceDir === 1 ? 0 : nodes.length - 1));
+      registerValidHit(nt.x, nt.y, stepNum, (animTime - iteration.startedAt) * 1000, 105, pal.cobalt, 'slice', nt.radius, false);
+      checkVoidGraze(nt.x, nt.y, 22);
+
+      const rem = nodes.filter((n) => !n.hit).length;
+      if (rem === 0) {
+        slicesCompletedRun++;
+        const mid = nodes[Math.floor(nodes.length * 0.5)];
+        clearDotsInRadius(mid.x, mid.y, 90, pal.cobalt, false);
+        WS.Audio.playSliceComplete(getPan(x));
+        spawnShockwave(mid.x, mid.y, 110, pal.cobalt, 3.2, 0.42, 0.10);
+        spawnFloater(mid.x, mid.y - 20, 'CLEAN SLICE!', pal.cobalt, 16, 0.72);
+        completeIteration();
+        return true;
+      } else {
+        iteration.promptText = `SLICE · ${rem} LEFT`;
+      }
+    }
+    return progressed;
   }
 
   function updateIteration(dt) {
@@ -1143,6 +1657,25 @@
     const timeScale = pulseSlowTimer > 0 ? 0.55 : 1.0;
     iteration.timer -= dt * timeScale;
     const b = getPlayBounds();
+    const pal = getPalette();
+
+    if (pendingChainTap && animTime > pendingChainTap.expiresAt) {
+      const pt = pendingChainTap;
+      pendingChainTap = null;
+      if (pt.target && !pt.target.hit) {
+        pt.target.wrongFlash = 1;
+        iteration.timer = Math.max(0.15, iteration.timer - 0.18);
+        WS.Audio.playWrongOrder(getPan(pt.target.x));
+        spawnFloater(pt.target.x, pt.target.y - 16, `TAP ${iteration.nextOrder} FIRST`, pal.amber, 13, 0.62);
+      }
+    }
+
+    if (iteration.mode === 'SLICE' && iteration.sliceRibbon) {
+      for (let i = iteration.sliceRibbon.length - 1; i >= 0; i--) {
+        iteration.sliceRibbon[i].age += dt;
+        if (iteration.sliceRibbon[i].age >= 0.28) iteration.sliceRibbon.splice(i, 1);
+      }
+    }
 
     for (let i = 0; i < iteration.targets.length; i++) {
       const t = iteration.targets[i];
@@ -1167,32 +1700,37 @@
 
     if (iteration.mode === 'HOLD' && holdingTarget && !holdingTarget.hit) {
       const ptr = activePointers.get(holdPointerId);
-      if (ptr && ptr.down && dist(ptr.x, ptr.y, holdingTarget.x, holdingTarget.y) <= holdingTarget.radius + 20) {
+      const inside = ptr && ptr.down && dist(ptr.x, ptr.y, holdingTarget.x, holdingTarget.y) <= holdingTarget.radius + 22;
+      if (inside) {
+        holdGraceTimer = 0.110;
         holdingTarget.holdProgress = clamp(holdingTarget.holdProgress + dt / holdingTarget.holdRequired, 0, 1);
         holdTickAccum += dt;
         if (holdTickAccum >= 0.085) {
           holdTickAccum = 0;
           WS.Audio.playHoldTick(holdingTarget.holdProgress, getPan(holdingTarget.x));
-          // Magnetic inward spark
           const ang = rand(0, Math.PI * 2);
           particles.push({
             x: holdingTarget.x + Math.cos(ang) * (holdingTarget.radius + 28),
             y: holdingTarget.y + Math.sin(ang) * (holdingTarget.radius + 28),
             vx: -Math.cos(ang) * 115, vy: -Math.sin(ang) * 115,
-            size: 3.2, color: COLORS.emerald, alpha: 0.9, life: 0.24, age: 0, drag: 0.96, kind: 'dot', angle: ang
+            size: 3.2, color: pal.emerald, alpha: 0.9, life: 0.24, age: 0, drag: 0.96, kind: 'dot', angle: ang
           });
         }
         if (holdingTarget.holdProgress >= 1) {
           holdingTarget.hit = true;
-          registerValidHit(holdingTarget.x, holdingTarget.y, 4, (animTime - iteration.startedAt) * 1000, 220, COLORS.emerald, null, holdingTarget.radius);
+          registerValidHit(holdingTarget.x, holdingTarget.y, 4, (animTime - iteration.startedAt) * 1000, 220, pal.emerald, null, holdingTarget.radius, false);
           holdingTarget = null;
           holdPointerId = null;
+          holdGraceTimer = 0;
           completeIteration();
           return;
         }
       } else {
-        holdingTarget = null;
-        holdPointerId = null;
+        holdGraceTimer -= dt;
+        if (holdGraceTimer <= 0) {
+          holdingTarget = null;
+          holdPointerId = null;
+        }
       }
     }
 
@@ -1202,22 +1740,29 @@
     }
 
     if (iteration && iteration.timer <= 0) {
-      WS.Audio.playTimeout();
-      const first = iteration.targets.find((t) => !t.hit);
-      const tx = first ? first.x : viewW * 0.5;
-      const ty = first ? first.y : viewH * 0.5;
-      const wasSiege = iteration.mode === 'SIEGE';
-      iteration = null;
-      iterBreather = 0.34;
-      applyDamage(tx, ty, wasSiege ? 'SIEGE CLOSED · -1 ♥' : 'TOO SLOW · -1 ♥');
+      if (!iteration.inCoyote) {
+        iteration.inCoyote = true;
+      }
+      iteration.coyoteLeft -= dt * timeScale;
+      if (iteration.coyoteLeft <= 0) {
+        WS.Audio.playTimeout();
+        const first = iteration.targets.find((t) => !t.hit);
+        const tx = first ? first.x : viewW * 0.5;
+        const ty = first ? first.y : viewH * 0.5;
+        const wasSiege = iteration.mode === 'SIEGE';
+        iteration = null;
+        iterBreather = 0.34;
+        applyDamage(tx, ty, wasSiege ? 'SIEGE CLOSED · -1 ♥' : 'TOO SLOW · -1 ♥');
+      }
     }
   }
 
   /* -----------------------------------------------------------------------
-   * Whiteout Pulse & Multi-Touch Input
+   * Whiteout Pulse & Multi-Touch Coalesced Input
    * ----------------------------------------------------------------------- */
   function triggerWhiteoutPulse() {
     if (gameState !== 'PLAYING' || pulseCharge < 100) return;
+    const pal = getPalette();
     pulseCharge = 0;
     pulseSlowTimer = 1.85;
     hitStopTimer = 0.022;
@@ -1227,15 +1772,15 @@
     WS.Audio.playPulse();
     addShake(8);
     flashVignette('pulse', 1800);
-    spawnShockwave(ox, oy, 460, COLORS.cobalt, 4.5, 0.54, 0.12);
-    spawnShockwave(ox, oy, 330, COLORS.white, 10, 0.40, 0.22);
-    spawnParticles(ox, oy, 26, COLORS.cobalt, 120, 440, 'mixed');
+    spawnShockwave(ox, oy, 460, pal.cobalt, 4.5, 0.54, 0.12);
+    spawnShockwave(ox, oy, 330, pal.white, 10, 0.40, 0.22);
+    spawnParticles(ox, oy, 26, pal.cobalt, 120, 440, 'mixed');
 
-    const destroyed = clearDotsInRadius(ox, oy, 340, COLORS.cobalt, false);
+    const destroyed = clearDotsInRadius(ox, oy, 340, pal.cobalt, false);
     if (destroyed > maxPulseClearRun) maxPulseClearRun = destroyed;
     pushDotsAway(ox, oy, 540, 320);
     score += destroyed * 22;
-    spawnFloater(ox, oy - 22, destroyed > 0 ? `PULSE! ${destroyed} CLEARED` : 'WHITEOUT PULSE!', COLORS.cobalt, 16, 0.90);
+    spawnFloater(ox, oy - 22, destroyed > 0 ? `PULSE! ${destroyed} CLEARED` : 'WHITEOUT PULSE!', pal.cobalt, 16, 0.90);
     updateHUD();
   }
 
@@ -1246,6 +1791,7 @@
 
   function handlePointerDown(ev) {
     WS.Audio.ensure();
+    const pal = getPalette();
     const pos = getCoords(ev);
     primaryCursor = { x: pos.x, y: pos.y, active: true };
     activePointers.set(ev.pointerId, { x: pos.x, y: pos.y, down: true });
@@ -1260,21 +1806,37 @@
       const bx = bonusOrb.x, by = bonusOrb.y;
       bonusOrb = null;
       WS.Audio.playBonus();
-      clearDotsInRadius(bx, by, 210, COLORS.emerald, false);
+      clearDotsInRadius(bx, by, 210, pal.emerald, false);
       score += Math.round(350 * activeDiff.scoreMult);
       pulseCharge = clamp(pulseCharge + 30, 0, 100);
       hits++;
       let msg = '+350 VOID PURGE!';
       if (lives < maxLives) { lives++; renderLives('heal'); msg = '+1 ♥ VOID PURGE!'; }
-      spawnHitGhost(bx, by, 26, COLORS.emerald);
-      spawnShockwave(bx, by, 210, COLORS.emerald, 4, 0.48, 0.14);
-      spawnParticles(bx, by, 24, COLORS.emerald, 95, 330, 'mixed');
-      spawnFloater(bx, by - 20, msg, COLORS.emerald, 16, 0.92);
+      spawnHitGhost(bx, by, 26, pal.emerald);
+      spawnShockwave(bx, by, 210, pal.emerald, 4, 0.48, 0.14);
+      spawnParticles(bx, by, 24, pal.emerald, 95, 330, 'mixed');
+      spawnFloater(bx, by - 20, msg, pal.emerald, 16, 0.92);
       updateHUD();
       return;
     }
 
-    if (iteration && iteration.targets.length > 0) {
+    if (!iteration) {
+      bufferedTap = { x: pos.x, y: pos.y, expiresAt: animTime + 0.095 };
+      WS.Audio.playSoftTap(getPan(pos.x));
+      spawnShockwave(pos.x, pos.y, 28, pal.muted, 1.3, 0.20);
+      return;
+    }
+
+    if (iteration.mode === 'SLICE') {
+      if (iteration.sliceRibbon) iteration.sliceRibbon.push({ x: pos.x, y: pos.y, age: 0 });
+      const sliceHandled = checkSlicePoint(ev.pointerId, pos.x, pos.y, pos.x, pos.y);
+      if (sliceHandled || (iteration && iteration.sliceDir !== 0)) {
+        updateHUD();
+        return;
+      }
+    }
+
+    if (iteration.targets.length > 0) {
       for (let i = 0; i < iteration.targets.length; i++) {
         const t = iteration.targets[i];
         if (t.hit) continue;
@@ -1282,74 +1844,12 @@
           if (iteration.mode === 'HOLD') {
             holdingTarget = t;
             holdPointerId = ev.pointerId;
+            holdGraceTimer = 0.110;
             holdTickAccum = 0.09;
             WS.Audio.playHoldTick(t.holdProgress, getPan(t.x));
             return;
           }
-          if (iteration.mode === 'CHAIN') {
-            if (t.order === iteration.nextOrder) {
-              t.hit = true;
-              registerValidHit(t.x, t.y, t.order - 1, (animTime - iteration.startedAt) * 1000, 125, COLORS.cobalt, null, t.radius);
-              iteration.nextOrder++;
-              const rem = iteration.totalChain - (iteration.nextOrder - 1);
-              if (rem <= 0) completeIteration();
-              else {
-                const rest = [];
-                for (let k = iteration.nextOrder; k <= iteration.totalChain; k++) rest.push(k);
-                iteration.promptText = `TAP NEXT: ${rest.join(' → ')}`;
-              }
-            } else {
-              t.wrongFlash = 1;
-              iteration.timer = Math.max(0.15, iteration.timer - 0.18);
-              WS.Audio.playWrongOrder(getPan(t.x));
-              spawnFloater(t.x, t.y - 16, `TAP ${iteration.nextOrder} FIRST`, COLORS.amber, 13, 0.62);
-            }
-            updateHUD();
-            return;
-          }
-
-          t.hit = true;
-          const rx = (animTime - iteration.startedAt) * 1000;
-          if (iteration.mode === 'RUSH') {
-            runnerCatchesRun++;
-            registerValidHit(t.x, t.y, 6, rx, 240, COLORS.amber, 'rush', t.radius);
-            completeIteration();
-            updateHUD();
-            return;
-          }
-          if (iteration.mode === 'SIEGE') {
-            siegeBreaksRun++;
-            clearDotsInRadius(t.x, t.y, 260, COLORS.cobalt, true);
-            registerValidHit(t.x, t.y, 5, rx, 250, COLORS.cobalt, 'siege', t.radius);
-            completeIteration();
-            updateHUD();
-            return;
-          }
-
-          const basePts = iteration.mode === 'BLINK' ? Math.round(125 + clamp(t.radius / t.baseRadius, 0.3, 1) * 120) : 110;
-          const idx = iteration.targets.filter((z) => z.hit).length - 1;
-          registerValidHit(t.x, t.y, idx, rx, basePts, COLORS.cobalt, null, t.radius);
-
-          if (iteration.mode === 'CASCADE') {
-            iteration.completedHops++;
-            const left = iteration.totalHops - iteration.completedHops;
-            if (left <= 0) completeIteration();
-            else {
-              const r = clamp(31 - (activeLevelCfg.level || 1) * 0.5, 24, 31) + (isCoarsePointer() ? 5 : 0);
-              const np = findSafeWhitePosition(r, [{ x: t.x, y: t.y }], 128);
-              const nt = makeTarget(np.x, np.y, r);
-              iteration.targets = [nt];
-              spawnShockwave(nt.x, nt.y, nt.radius * 2.2, COLORS.cobalt, 2, 0.3);
-              iteration.promptText = `FOLLOW THE HOP · ${left} LEFT`;
-            }
-            updateHUD();
-            return;
-          }
-
-          const rem = iteration.targets.filter((z) => !z.hit).length;
-          if (rem === 0) completeIteration();
-          else if (iteration.mode === 'MULTI') iteration.promptText = `${rem} WHITE TARGET${rem > 1 ? 'S' : ''} LEFT`;
-          else if (iteration.mode === 'BLINK') iteration.promptText = `${rem} SHRINKING TARGET LEFT`;
+          resolveTargetTap(t, pos.x, pos.y);
           updateHUD();
           return;
         }
@@ -1374,15 +1874,16 @@
         const s = iteration.claimedSpots[i];
         if (dist(pos.x, pos.y, s.x, s.y) < 62) {
           WS.Audio.playSoftTap(getPan(pos.x));
-          spawnFloater(pos.x, pos.y - 14, 'PICK A NEW SPOT', COLORS.amber, 12, 0.6);
+          spawnFloater(pos.x, pos.y - 14, 'PICK A NEW SPOT', pal.amber, 12, 0.6);
           return;
         }
       }
       iteration.claimedSpots.push({ x: pos.x, y: pos.y });
       iteration.completed++;
-      const purged = clearDotsInRadius(pos.x, pos.y, 95, COLORS.emerald, false);
-      registerValidHit(pos.x, pos.y, iteration.completed - 1, (animTime - iteration.startedAt) * 1000, 115 + purged * 15, COLORS.emerald, null, 24);
-      spawnShockwave(pos.x, pos.y, 95, COLORS.emerald, 3, 0.36, 0.08);
+      const purged = clearDotsInRadius(pos.x, pos.y, 95, pal.emerald, false);
+      registerValidHit(pos.x, pos.y, iteration.completed - 1, (animTime - iteration.startedAt) * 1000, 115 + purged * 15, pal.emerald, null, 24, false);
+      checkVoidGraze(pos.x, pos.y, 24);
+      spawnShockwave(pos.x, pos.y, 95, pal.emerald, 3, 0.36, 0.08);
       const left = iteration.required - iteration.completed;
       if (left <= 0) completeIteration();
       else iteration.promptText = `TAP ${left} MORE EMPTY SPOT${left > 1 ? 'S' : ''}`;
@@ -1391,25 +1892,46 @@
     }
 
     WS.Audio.playSoftTap(getPan(pos.x));
-    spawnShockwave(pos.x, pos.y, 32, '#A1A1AA', 1.4, 0.24);
+    spawnShockwave(pos.x, pos.y, 32, pal.muted, 1.4, 0.24);
   }
 
   function handlePointerMove(ev) {
-    const pos = getCoords(ev);
-    primaryCursor = { x: pos.x, y: pos.y, active: true };
-    if (activePointers.has(ev.pointerId)) {
-      const ptr = activePointers.get(ev.pointerId);
-      ptr.x = pos.x; ptr.y = pos.y;
-    }
-    if (gameState === 'PLAYING' && !isCoarsePointer()) {
-      cursorTrail.push({ x: pos.x, y: pos.y, age: 0 });
-      if (cursorTrail.length > 14) cursorTrail.shift();
+    const events = typeof ev.getCoalescedEvents === 'function' ? ev.getCoalescedEvents() : [ev];
+    const samples = events && events.length > 0 ? events : [ev];
+    const ptr = activePointers.get(ev.pointerId);
+    const rect = canvas.getBoundingClientRect();
+
+    for (let i = 0; i < samples.length; i++) {
+      const se = samples[i];
+      const px = se.clientX - rect.left;
+      const py = se.clientY - rect.top;
+      const prevX = ptr ? ptr.x : px;
+      const prevY = ptr ? ptr.y : py;
+
+      primaryCursor = { x: px, y: py, active: true };
+      if (ptr) { ptr.x = px; ptr.y = py; }
+
+      if (gameState === 'PLAYING' && iteration && iteration.mode === 'SLICE' && ptr && ptr.down) {
+        if (iteration.sliceRibbon) {
+          iteration.sliceRibbon.push({ x: px, y: py, age: 0 });
+          if (iteration.sliceRibbon.length > 26) iteration.sliceRibbon.shift();
+        }
+        checkSlicePoint(ev.pointerId, px, py, prevX, prevY);
+      }
+
+      if (gameState === 'PLAYING' && !isCoarsePointer()) {
+        cursorTrail.push({ x: px, y: py, age: 0 });
+        if (cursorTrail.length > 14) cursorTrail.shift();
+      }
     }
   }
 
   function handlePointerUp(ev) {
     activePointers.delete(ev.pointerId);
-    if (holdPointerId === ev.pointerId) { holdingTarget = null; holdPointerId = null; }
+    if (holdPointerId === ev.pointerId) { holdingTarget = null; holdPointerId = null; holdGraceTimer = 0; }
+    if (iteration && iteration.mode === 'SLICE' && iteration.slicePointerId === ev.pointerId) {
+      iteration.slicePointerId = null;
+    }
   }
 
   function handleKeyDown(ev) {
@@ -1456,12 +1978,44 @@
     combo = 0; maxCombo = 0; wavesCleared = 0; timeElapsed = 0; rushMomentum = 1.0;
     hitOverdrive = false; pulseCharge = 100; pulseSlowTimer = 0; damageGraceTimer = 0; hitStopTimer = 0;
     maxPulseClearRun = 0; siegeBreaksRun = 0; runnerCatchesRun = 0; dotsPurgedRun = 0;
+    pureHitsRun = 0; grazesRun = 0; slicesCompletedRun = 0;
     suddenDeath = false; bossPhaseIdx = -1; limitlessTierIdx = 0; directorAdapt = 0;
+    intenseStreak = 0; justTookDamage = false;
+    bufferedTap = null; holdGraceTimer = 0; pendingChainTap = null;
     lastTickSecond = -1; lastIterMode = ''; secondLastIterMode = ''; iterBreather = 0.28; timeSinceBonus = 0;
     hits = 0; clicks = 0; reactionSum = 0; reactionCount = 0; fastestMs = Infinity;
 
+    runPaceSplits = [];
+    passedPbMidRun = false;
+    paceDeltaTimer = 0;
+    lastSplitIdx = -1;
+    if (dom.hudPaceDelta) dom.hudPaceDelta.classList.add('hidden');
+
+    if (runMode === 'campaign') {
+      const rec = snap.levels[activeLevelCfg.level] || {};
+      pbTargetScore = rec.bestScore || 0;
+      pbPaceSplits = Array.isArray(rec.bestPaceSplits) ? rec.bestPaceSplits.slice() : [];
+    } else if (runMode === 'limitless') {
+      pbTargetScore = snap.limitless.bestScore || 0;
+      pbPaceSplits = Array.isArray(snap.limitless.bestPaceSplits) ? snap.limitless.bestPaceSplits.slice() : [];
+    } else if (runMode === 'daily') {
+      const sameDay = activeDailyInfo && snap.profile.dailyBestDate === activeDailyInfo.dateKey;
+      pbTargetScore = sameDay ? (snap.profile.dailyBestScore || 0) : 0;
+      pbPaceSplits = sameDay && Array.isArray(snap.profile.dailyPaceSplits) ? snap.profile.dailyPaceSplits.slice() : [];
+      const mod = activeDailyInfo && activeDailyInfo.modifier;
+      if (mod) {
+        if (mod.livesOverride > 0) {
+          lives = mod.livesOverride;
+          maxLives = Math.max(lives, mod.livesOverride);
+        }
+        if (mod.startMomentum > 1.0) {
+          rushMomentum = mod.startMomentum;
+        }
+      }
+    }
+
     blackDots = []; hitGhosts = []; iteration = null; bonusOrb = null; holdingTarget = null; holdPointerId = null;
-    particles = []; shockwaves = []; connectors = []; floaters = []; cursorTrail = []; lastHitPos = null;
+    particles = []; shockwaves = []; connectors = []; floaters = []; grazeArcs = []; warpTraces = []; cursorTrail = []; lastHitPos = null;
 
     const seed = Math.round(clamp(6 * getAreaFactor(), 4, 12));
     for (let i = 0; i < seed; i++) spawnBlackDot({ telegraphDuration: 0.68 });
@@ -1471,12 +2025,17 @@
     setOverlayVisibility('COUNTDOWN');
     renderLives(); bumpComboUI(); updateHUD(); requestWakeLock();
 
-    showCountdownText('3', runMode === 'campaign'
+    const sub = runMode === 'campaign'
       ? `${activeLevelCfg.chapter} · ${activeLevelCfg.title}`
-      : '∞ LIMITLESS MODE');
+      : runMode === 'daily'
+        ? `${activeDailyInfo.dayCode} · ${(activeDailyInfo.modifier && activeDailyInfo.modifier.name) || 'DAILY TRIAL'}`
+        : '∞ LIMITLESS MODE';
+    showCountdownText('3', sub);
   }
 
   function startCampaignLevel(levelNum) {
+    rngFn = Math.random;
+    activeDailyInfo = null;
     const idx = clamp(Math.floor(levelNum) - 1, 0, CFG.CAMPAIGN_LEVELS.length - 1);
     runMode = 'campaign';
     activeLevelCfg = CFG.CAMPAIGN_LEVELS[idx];
@@ -1485,14 +2044,40 @@
   }
 
   function startLimitless() {
+    rngFn = Math.random;
+    activeDailyInfo = null;
     runMode = 'limitless';
     activeLevelCfg = { level: 1, title: 'LIMITLESS', duration: 999999 };
     timeRemaining = 0;
     startRunCommon();
   }
 
+  function startDailyTrial() {
+    activeDailyInfo = WS.Progression.getDailySeedInfo();
+    rngFn = WS.Progression.createSeededRng(activeDailyInfo.seed);
+    runMode = 'daily';
+    const mod = activeDailyInfo.modifier;
+    activeLevelCfg = {
+      level: 5,
+      chapter: 'DAILY TRIAL',
+      title: mod ? mod.name : activeDailyInfo.dayCode,
+      duration: 90,
+      quota: 28,
+      speed: mod && mod.id === 'overdrive_rush' ? 1.18 : 1.08,
+      telegraph: 0.48,
+      dotStart: 24,
+      dotEnd: 56,
+      dotTypes: mod && mod.orbitBias
+        ? ['pulse', 'orbit', 'vortex', 'drift', 'splitter']
+        : ['pulse', 'drift', 'orbit', 'splitter', 'phantom']
+    };
+    timeRemaining = 90;
+    startRunCommon();
+  }
+
   function restartActiveRun() {
     if (runMode === 'limitless') startLimitless();
+    else if (runMode === 'daily') startDailyTrial();
     else startCampaignLevel(activeLevelCfg.level);
   }
 
@@ -1513,7 +2098,9 @@
     dom.vignetteOverlay.classList.remove('fever', 'overdrive', 'sudden');
     dom.pauseSubtitle.textContent = runMode === 'limitless'
       ? `∞ Limitless · Wave ${wavesCleared} · ${formatMMSSUp(timeElapsed)}`
-      : `${activeLevelCfg.chapter} · ${wavesCleared}/${activeLevelCfg.quota} waves`;
+      : runMode === 'daily'
+        ? `◈ Daily Trial · ${wavesCleared}/${activeLevelCfg.quota} waves`
+        : `${activeLevelCfg.chapter} · ${wavesCleared}/${activeLevelCfg.quota} waves`;
     setOverlayVisibility('PAUSED');
   }
 
@@ -1526,12 +2113,24 @@
   }
 
   function returnToMenu() {
+    rngFn = Math.random;
+    activeDailyInfo = null;
     gameState = 'MENU';
-    iteration = null; bonusOrb = null; holdingTarget = null; blackDots = []; ghostTargets = []; hitGhosts = [];
+    iteration = null; bonusOrb = null; holdingTarget = null; bufferedTap = null; pendingChainTap = null;
+    blackDots = []; ghostTargets = []; hitGhosts = []; grazeArcs = []; warpTraces = [];
     releaseWakeLock();
     dom.vignetteOverlay.classList.remove('fever', 'damage', 'pulse', 'clear', 'overdrive', 'sudden');
     setOverlayVisibility('MENU');
     WS.UI.renderHub();
+  }
+
+  function renderStyleStats(el) {
+    if (!el) return;
+    const parts = [];
+    parts.push(`<span class="style-chip pure">◉ ${pureHitsRun} PURE</span>`);
+    parts.push(`<span class="style-chip graze">↯ ${grazesRun} GRAZE</span>`);
+    if (slicesCompletedRun > 0) parts.push(`<span class="style-chip slice">〜 ${slicesCompletedRun} SLICE</span>`);
+    el.innerHTML = parts.join('');
   }
 
   async function processProgressionAndAchievements(ctxInfo) {
@@ -1557,6 +2156,9 @@
       totalDotsPurged: snap.profile.totalDotsPurged + dotsPurgedRun,
       totalSiegeBreaks: snap.profile.totalSiegeBreaks + siegeBreaksRun,
       totalRunnerCatches: snap.profile.totalRunnerCatches + runnerCatchesRun,
+      totalPureHits: (snap.profile.totalPureHits || 0) + pureHitsRun,
+      totalGrazes: (snap.profile.totalGrazes || 0) + grazesRun,
+      totalSlices: (snap.profile.totalSlices || 0) + slicesCompletedRun,
       totalPlaySeconds: Math.round(snap.profile.totalPlaySeconds + timeElapsed),
       maxPulseClear: Math.max(snap.profile.maxPulseClear, maxPulseClearRun),
       maxComboEver: Math.max(snap.profile.maxComboEver, maxCombo)
@@ -1613,29 +2215,32 @@
   }
 
   async function completeCampaignLevel() {
+    const pal = getPalette();
     gameState = 'LEVEL_COMPLETE';
     iteration = null; bonusOrb = null; holdingTarget = null;
     releaseWakeLock();
     dom.vignetteOverlay.classList.remove('fever', 'overdrive', 'sudden');
     flashVignette('clear', 600);
     WS.Audio.playLevelComplete();
-    spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.65, COLORS.emerald, 6, 0.72, 0.14);
-    clearDotsInRadius(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH), COLORS.emerald, true);
+    spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.65, pal.emerald, 6, 0.72, 0.14);
+    clearDotsInRadius(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH), pal.emerald, true);
 
     const acc = clicks > 0 ? Math.round(clamp((hits / clicks) * 100, 0, 100)) : 100;
     const avgRx = reactionCount > 0 ? reactionSum / reactionCount : 0;
     const speedBonus = Math.round(timeRemaining * 45 * activeDiff.scoreMult);
     score += speedBonus;
+    runPaceSplits[3] = Math.round(score);
 
     const { stars, grade } = WS.Progression.evaluateCampaignStars(activeLevelCfg, {
       cleared: true, score, livesLeft: lives, accuracy: acc, timeLeft: timeRemaining
     });
     const xpDetail = WS.Progression.computeCampaignXpDetailed(activeLevelCfg, {
-      cleared: true, wavesCleared, stars, timeLeft: timeRemaining, accuracy: acc
+      cleared: true, wavesCleared, stars, timeLeft: timeRemaining, accuracy: acc,
+      pureHits: pureHitsRun, grazes: grazesRun
     }, activeDiff.xpMult);
 
     await WS.DB.saveLevelResult(activeLevelCfg.level, {
-      cleared: true, stars, grade, score, accuracy: acc, timeLeft: timeRemaining, maxCombo
+      cleared: true, stars, grade, score, accuracy: acc, timeLeft: timeRemaining, maxCombo, paceSplits: runPaceSplits
     });
     await WS.DB.recordRunHistory({
       mode: 'campaign', level: activeLevelCfg.level, cleared: true, stars, score: Math.floor(score), xp: xpDetail.total
@@ -1643,7 +2248,8 @@
     const { finalXp, finalRank, totalXpAwarded, bonusAchXp } = await processProgressionAndAchievements({
       mode: 'campaign', cleared: true, finishedRun: true, accuracy: acc, clicks,
       livesLost, fastestMs: Number.isFinite(fastestMs) ? fastestMs : 0,
-      hitOverdrive, maxCombo, maxPulseClear: maxPulseClearRun, xpGained: xpDetail.total
+      hitOverdrive, maxCombo, maxPulseClear: maxPulseClearRun,
+      pureHits: pureHitsRun, grazes: grazesRun, slices: slicesCompletedRun, xpGained: xpDetail.total
     });
 
     dom.lcEyebrow.textContent = activeLevelCfg.chapter;
@@ -1662,6 +2268,7 @@
     dom.lcCombo.textContent = `×${getComboMultiplierFrom(maxCombo)}`;
     dom.lcReaction.textContent = formatMs(avgRx);
     dom.lcCleared.textContent = `${wavesCleared}/${activeLevelCfg.quota}`;
+    renderStyleStats(dom.lcStyleStats);
 
     dom.lcXpGain.textContent = `+${totalXpAwarded.toLocaleString()} XP`;
     dom.lcRankStatus.textContent = finalRank.next ? `${finalRank.current.name} → ${finalRank.next.name}` : `${finalRank.current.name} · MAX`;
@@ -1686,6 +2293,75 @@
     animateXpBar(dom.lcXpFill, finalRank.progress * 100, finalRank.current.accent);
   }
 
+  async function completeDailyTrial() {
+    const pal = getPalette();
+    gameState = 'LEVEL_COMPLETE';
+    iteration = null; bonusOrb = null; holdingTarget = null;
+    releaseWakeLock();
+    dom.vignetteOverlay.classList.remove('fever', 'overdrive', 'sudden');
+    flashVignette('clear', 600);
+    WS.Audio.playLevelComplete();
+    spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.65, pal.emerald, 6, 0.72, 0.14);
+    clearDotsInRadius(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH), pal.emerald, true);
+
+    const acc = clicks > 0 ? Math.round(clamp((hits / clicks) * 100, 0, 100)) : 100;
+    const avgRx = reactionCount > 0 ? reactionSum / reactionCount : 0;
+    const speedBonus = Math.round(timeRemaining * 45 * activeDiff.scoreMult);
+    score += speedBonus;
+    runPaceSplits[3] = Math.round(score);
+
+    const dailyRes = await WS.DB.saveDailyResult(activeDailyInfo.dateKey, {
+      score, wavesCleared, cleared: true, paceSplits: runPaceSplits
+    });
+    const xpDetail = WS.Progression.computeDailyXpDetailed({
+      cleared: true, wavesCleared, pureHits: pureHitsRun, grazes: grazesRun
+    }, dailyRes.firstDailyToday, activeDiff.xpMult);
+
+    await WS.DB.recordRunHistory({
+      mode: 'daily', dateKey: activeDailyInfo.dateKey, cleared: true, score: Math.floor(score), xp: xpDetail.total
+    });
+    const { finalXp, finalRank, totalXpAwarded, bonusAchXp } = await processProgressionAndAchievements({
+      mode: 'daily', cleared: true, finishedRun: true, accuracy: acc, clicks,
+      livesLost, fastestMs: Number.isFinite(fastestMs) ? fastestMs : 0,
+      hitOverdrive, maxCombo, maxPulseClear: maxPulseClearRun,
+      pureHits: pureHitsRun, grazes: grazesRun, slices: slicesCompletedRun, xpGained: xpDetail.total
+    });
+
+    const grade = acc >= 92 ? 'S' : acc >= 84 ? 'A' : 'B';
+    dom.lcEyebrow.textContent = `◈ DAILY · ${activeDailyInfo.dayCode}`;
+    dom.lcTitle.textContent = dailyRes.isNewDailyBest ? 'NEW DAILY BEST!' : 'DAILY CLEARED!';
+    dom.lcGradeBadge.textContent = `STREAK ${dailyRes.streak} · ${grade}`;
+    dom.lcSubtitle.textContent = `${(activeDailyInfo.modifier && activeDailyInfo.modifier.name) || 'DAILY'} · +${speedBonus.toLocaleString()} speed bonus`;
+    dom.lcStarTip.textContent = dailyRes.firstDailyToday ? 'First clear today (+250 XP) secured!' : 'Replay anytime today to chase a higher Daily Best.';
+
+    dom.lcScore.textContent = Math.floor(score).toLocaleString();
+    dom.lcAccuracy.textContent = `${acc}%`;
+    dom.lcTimeLeft.textContent = formatMMSS(timeRemaining);
+    dom.lcCombo.textContent = `×${getComboMultiplierFrom(maxCombo)}`;
+    dom.lcReaction.textContent = formatMs(avgRx);
+    dom.lcCleared.textContent = `${wavesCleared}/${activeLevelCfg.quota}`;
+    renderStyleStats(dom.lcStyleStats);
+
+    dom.lcXpGain.textContent = `+${totalXpAwarded.toLocaleString()} XP`;
+    dom.lcRankStatus.textContent = finalRank.next ? `${finalRank.current.name} → ${finalRank.next.name}` : `${finalRank.current.name} · MAX`;
+    dom.lcXpNumbers.textContent = finalRank.next
+      ? `${finalXp.toLocaleString()} / ${finalRank.next.minXp.toLocaleString()} XP`
+      : `${finalXp.toLocaleString()} XP`;
+    WS.UI.renderXpBreakdown('lcXpBreakdown', xpDetail.items, bonusAchXp);
+
+    dom.btnNextLevel.textContent = 'PLAY DAILY AGAIN';
+    dom.lcStarsRow.innerHTML = [0, 1, 2].map(() => `<span class="big-star">${CFG.STAR_SVG}</span>`).join('');
+    const starEls = dom.lcStarsRow.querySelectorAll('.big-star');
+    for (let i = 0; i < (acc >= 88 ? 3 : 2); i++) {
+      setTimeout(() => {
+        if (starEls[i]) { starEls[i].classList.add('earned'); WS.Audio.playStarPop(i); }
+      }, 220 + i * 240);
+    }
+
+    setOverlayVisibility('LEVEL_COMPLETE');
+    animateXpBar(dom.lcXpFill, finalRank.progress * 100, finalRank.current.accent);
+  }
+
   async function finishRunFailed() {
     gameState = 'GAME_OVER';
     iteration = null; bonusOrb = null; holdingTarget = null;
@@ -1699,9 +2375,12 @@
     if (runMode === 'limitless') {
       const tier = getCurrentLimitlessTier();
       xpDetail = WS.Progression.computeLimitlessXpDetailed({
-        wavesCleared, tierReached: tier.tier, maxCombo, timeSec: timeElapsed
+        wavesCleared, tierReached: tier.tier, maxCombo, timeSec: timeElapsed,
+        pureHits: pureHitsRun, grazes: grazesRun
       }, activeDiff.xpMult * tier.xpMult);
-      const res = await WS.DB.saveLimitlessResult({ wave: wavesCleared, score, timeSec: timeElapsed, tier: tier.tier, maxCombo });
+      const res = await WS.DB.saveLimitlessResult({
+        wave: wavesCleared, score, timeSec: timeElapsed, tier: tier.tier, maxCombo, paceSplits: runPaceSplits
+      });
       isNewBest = res.newRecord;
       await WS.DB.recordRunHistory({ mode: 'limitless', wave: wavesCleared, score: Math.floor(score), xp: xpDetail.total });
       dom.goEyebrow.textContent = `∞ LIMITLESS · TIER ${tier.tier} ${tier.name}`;
@@ -1712,12 +2391,33 @@
       dom.goFastestLabel.textContent = 'TIME';
       dom.goFastest.textContent = formatMMSSUp(timeElapsed);
       dom.btnRetryLevel.textContent = 'PLAY LIMITLESS AGAIN';
+    } else if (runMode === 'daily') {
+      const dailyRes = await WS.DB.saveDailyResult(activeDailyInfo.dateKey, {
+        score, wavesCleared, cleared: false, paceSplits: runPaceSplits
+      });
+      isNewBest = dailyRes.isNewDailyBest;
+      xpDetail = WS.Progression.computeDailyXpDetailed({
+        cleared: false, wavesCleared, pureHits: pureHitsRun, grazes: grazesRun
+      }, dailyRes.firstDailyToday, activeDiff.xpMult);
+      await WS.DB.recordRunHistory({
+        mode: 'daily', dateKey: activeDailyInfo.dateKey, cleared: false, score: Math.floor(score), xp: xpDetail.total
+      });
+      dom.goEyebrow.textContent = `◈ DAILY · ${activeDailyInfo.dayCode}`;
+      dom.goTitle.textContent = isNewBest ? 'NEW DAILY BEST' : 'DAILY ENDED';
+      dom.goSubtitle.textContent = `Streak ${dailyRes.streak} day${dailyRes.streak === 1 ? '' : 's'} · Cleared ${wavesCleared}/${activeLevelCfg.quota} waves.`;
+      dom.goPrimaryLabel.textContent = 'STREAK';
+      dom.goLevel.textContent = `${dailyRes.streak}d`;
+      dom.goFastestLabel.textContent = 'FASTEST';
+      dom.goFastest.textContent = formatMs(fastestMs);
+      dom.btnRetryLevel.textContent = 'RETRY DAILY TRIAL';
     } else {
+      isNewBest = Math.floor(score) > WS.DB.getSnapshot().profile.bestScore;
       xpDetail = WS.Progression.computeCampaignXpDetailed(activeLevelCfg, {
-        cleared: false, wavesCleared, stars: 0, timeLeft: 0, accuracy: acc
+        cleared: false, wavesCleared, stars: 0, timeLeft: 0, accuracy: acc,
+        pureHits: pureHitsRun, grazes: grazesRun
       }, activeDiff.xpMult);
       await WS.DB.saveLevelResult(activeLevelCfg.level, {
-        cleared: false, stars: 0, grade: 'C', score, accuracy: acc, timeLeft: 0, maxCombo
+        cleared: false, stars: 0, grade: 'C', score, accuracy: acc, timeLeft: 0, maxCombo, paceSplits: runPaceSplits
       });
       await WS.DB.recordRunHistory({
         mode: 'campaign', level: activeLevelCfg.level, cleared: false, stars: 0, score: Math.floor(score), xp: xpDetail.total
@@ -1730,13 +2430,13 @@
       dom.goFastestLabel.textContent = 'FASTEST';
       dom.goFastest.textContent = formatMs(fastestMs);
       dom.btnRetryLevel.textContent = `RETRY CHAPTER ${activeLevelCfg.level}`;
-      isNewBest = Math.floor(score) > WS.DB.getSnapshot().profile.bestScore;
     }
 
     const { finalXp, finalRank, totalXpAwarded, bonusAchXp } = await processProgressionAndAchievements({
       mode: runMode, cleared: false, finishedRun: true, wave: wavesCleared,
       accuracy: acc, clicks, livesLost, fastestMs: Number.isFinite(fastestMs) ? fastestMs : 0,
-      hitOverdrive, maxCombo, maxPulseClear: maxPulseClearRun, xpGained: xpDetail.total
+      hitOverdrive, maxCombo, maxPulseClear: maxPulseClearRun,
+      pureHits: pureHitsRun, grazes: grazesRun, slices: slicesCompletedRun, xpGained: xpDetail.total
     });
 
     dom.goNewBest.classList.toggle('hidden', !isNewBest);
@@ -1744,6 +2444,7 @@
     dom.goCleared.textContent = String(wavesCleared);
     dom.goAccuracy.textContent = `${acc}%`;
     dom.goCombo.textContent = `×${getComboMultiplierFrom(maxCombo)}`;
+    renderStyleStats(dom.goStyleStats);
     dom.goXpGain.textContent = `+${totalXpAwarded.toLocaleString()} XP`;
     dom.goRankStatus.textContent = finalRank.next ? `${finalRank.current.name} → ${finalRank.next.name}` : `${finalRank.current.name} · MAX`;
     dom.goXpNumbers.textContent = finalRank.next
@@ -1756,17 +2457,27 @@
   }
 
   /* -----------------------------------------------------------------------
-   * Studio Canvas Rendering
+   * Studio Canvas Rendering (Fast-Path, Beat-Synced, Theme & CB Aware)
    * ----------------------------------------------------------------------- */
   function drawGrid() {
+    const pal = getPalette();
+    const beat = WS.Audio && typeof WS.Audio.getBeatState === 'function' ? WS.Audio.getBeatState() : { impulse: 0 };
+    const dotSize = 2 + beat.impulse * 1.1;
+    const half = dotSize * 0.5;
     const spacing = 36;
-    ctx.fillStyle = COLORS.grid;
+    ctx.fillStyle = pal.grid;
+    const swLen = shockwaves.length;
+
     for (let y = spacing * 0.5; y < viewH; y += spacing) {
       for (let x = spacing * 0.5; x < viewW; x += spacing) {
         let ox = 0, oy = 0;
-        for (let s = 0; s < shockwaves.length; s++) {
+        for (let s = 0; s < swLen; s++) {
           const sw = shockwaves[s];
-          const dx = x - sw.x, dy = y - sw.y;
+          const lim = sw.radius + 42;
+          const dx = x - sw.x;
+          if (dx > lim || dx < -lim) continue;
+          const dy = y - sw.y;
+          if (dy > lim || dy < -lim) continue;
           const d = Math.hypot(dx, dy);
           const diff = Math.abs(d - sw.radius);
           if (diff < 42 && d > 1) {
@@ -1774,12 +2485,21 @@
             ox += (dx / d) * w; oy += (dy / d) * w;
           }
         }
-        ctx.fillRect(x + ox - 1, y + oy - 1, 2, 2);
+        ctx.fillRect(x + ox - half, y + oy - half, dotSize, dotSize);
       }
     }
   }
 
   function drawBlackDots() {
+    const pal = getPalette();
+    const dark = Boolean(pal.darkMode);
+    const cb = Boolean(WS.DB && WS.DB.getSnapshot().profile.settings.colorblindMode);
+    const voidFill = pal.voidFill || pal.ink;
+    const voidOutline = pal.voidOutline || '';
+    const inkRgb = dark ? '244,244,248' : '11,11,15';
+    const crimRgb = `${pal._rgbCrimson[0]},${pal._rgbCrimson[1]},${pal._rgbCrimson[2]}`;
+    const cobRgb = `${pal._rgbCobalt[0]},${pal._rgbCobalt[1]},${pal._rgbCobalt[2]}`;
+
     for (let i = 0; i < blackDots.length; i++) {
       const d = blackDots[i];
 
@@ -1791,7 +2511,7 @@
           ctx.globalAlpha = frac * 0.14;
           ctx.beginPath();
           ctx.arc(d.trail[t].x, d.trail[t].y, d.baseRadius * (0.45 + frac * 0.4), 0, Math.PI * 2);
-          ctx.fillStyle = d.type === 'vortex' ? COLORS.cobalt : COLORS.ink;
+          ctx.fillStyle = d.type === 'vortex' ? pal.cobalt : voidFill;
           ctx.fill();
         }
         ctx.restore();
@@ -1802,14 +2522,13 @@
         ctx.save();
         ctx.beginPath();
         ctx.arc(d.x, d.y, Math.max(2, d.radius), 0, Math.PI * 2);
-        ctx.fillStyle = `rgba(11,11,15,${(0.06 + 0.18 * t).toFixed(3)})`;
+        ctx.fillStyle = `rgba(${inkRgb},${(0.06 + 0.18 * t).toFixed(3)})`;
         ctx.fill();
-        // Rotating dashed telegraph ring
         ctx.translate(d.x, d.y);
         ctx.rotate(animTime * 2.4 + d.phase);
         ctx.beginPath();
         ctx.arc(0, 0, lerp(d.baseRadius * 1.5, d.baseRadius, t), 0, Math.PI * 2);
-        ctx.strokeStyle = d.isSiege ? `rgba(239,68,68,${(0.32 + 0.45 * t).toFixed(3)})` : `rgba(11,11,15,${(0.24 + 0.40 * t).toFixed(3)})`;
+        ctx.strokeStyle = d.isSiege ? `rgba(${crimRgb},${(0.32 + 0.45 * t).toFixed(3)})` : `rgba(${inkRgb},${(0.24 + 0.40 * t).toFixed(3)})`;
         ctx.lineWidth = 1.6;
         ctx.setLineDash([4, 4]);
         ctx.stroke();
@@ -1818,12 +2537,18 @@
         ctx.save();
         ctx.globalAlpha = d.type === 'phantom' ? d.phantomAlpha : 1;
 
+        const preSplit = d.canSplit && gameState === 'PLAYING' && (d.lifeDuration - d.stateTime <= 0.48);
+        const jx = preSplit ? Math.sin(animTime * 54 + d.phase) * 2.4 : 0;
+        const jy = preSplit ? Math.cos(animTime * 48 + d.phase) * 1.8 : 0;
+        const dx = d.x + jx;
+        const dy = d.y + jy;
+
         // Siege danger tether spoke pointing inward to beacon
         if (d.isSiege && d.siegeTarget && !d.siegeTarget.hit) {
           ctx.beginPath();
-          ctx.moveTo(d.x, d.y);
+          ctx.moveTo(dx, dy);
           ctx.lineTo(d.siegeTarget.x, d.siegeTarget.y);
-          ctx.strokeStyle = 'rgba(239,68,68,0.18)';
+          ctx.strokeStyle = `rgba(${crimRgb},0.22)`;
           ctx.lineWidth = 1.2;
           ctx.stroke();
         }
@@ -1831,42 +2556,66 @@
         // Subtle breathing outer halo for pulse dots
         if (d.type === 'pulse' && gameState === 'PLAYING') {
           ctx.beginPath();
-          ctx.arc(d.x, d.y, d.radius + 4 + Math.sin(animTime * 3.8 + d.phase) * 2, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(11,11,15,0.12)';
+          ctx.arc(dx, dy, d.radius + 4 + Math.sin(animTime * 3.8 + d.phase) * 2, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${inkRgb},0.14)`;
           ctx.lineWidth = 1.2;
           ctx.stroke();
         }
 
         ctx.beginPath();
-        ctx.arc(d.x, d.y, Math.max(1, d.radius), 0, Math.PI * 2);
-        ctx.fillStyle = d.hitFlash > 0.05 ? COLORS.crimson : COLORS.ink;
+        ctx.arc(dx, dy, Math.max(1, d.radius), 0, Math.PI * 2);
+        ctx.fillStyle = d.hitFlash > 0.05 ? pal.crimson : voidFill;
         ctx.fill();
 
-        // Sculptural inner rim highlight for crisp depth when dots cluster
+        if (voidOutline && !d.isSiege && d.type !== 'vortex') {
+          ctx.beginPath();
+          ctx.arc(dx, dy, Math.max(1, d.radius + 1), 0, Math.PI * 2);
+          ctx.strokeStyle = voidOutline;
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+        }
+
+        // Sculptural inner rim highlight
         ctx.beginPath();
-        ctx.arc(d.x, d.y, Math.max(1, d.radius - 1.4), -Math.PI * 0.9, -Math.PI * 0.1);
-        ctx.strokeStyle = 'rgba(255,255,255,0.16)';
+        ctx.arc(dx, dy, Math.max(1, d.radius - 1.4), -Math.PI * 0.9, -Math.PI * 0.1);
+        ctx.strokeStyle = pal.inkRim || 'rgba(255,255,255,0.16)';
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
+        // Colorblind geometric X-mark cue on lethal void dots
+        if (cb && gameState === 'PLAYING' && d.baseRadius >= 13) {
+          const xs = d.radius * 0.28;
+          ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(dx - xs, dy - xs); ctx.lineTo(dx + xs, dy + xs);
+          ctx.moveTo(dx + xs, dy - xs); ctx.lineTo(dx - xs, dy + xs);
+          ctx.stroke();
+        }
+
         if (d.canSplit && gameState === 'PLAYING') {
           ctx.beginPath();
-          ctx.arc(d.x, d.y, Math.max(2, d.radius * 0.45), 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(255,255,255,0.34)';
-          ctx.lineWidth = 1.4;
+          if (preSplit) {
+            ctx.moveTo(dx - d.radius * 0.85, dy);
+            ctx.lineTo(dx + d.radius * 0.85, dy);
+          } else {
+            ctx.arc(dx, dy, Math.max(2, d.radius * 0.45), 0, Math.PI * 2);
+          }
+          ctx.strokeStyle = 'rgba(255,255,255,0.52)';
+          ctx.lineWidth = preSplit ? 2.0 : 1.4;
           ctx.setLineDash([3, 3]);
           ctx.stroke();
         } else if (d.type === 'vortex' && gameState === 'PLAYING') {
           ctx.beginPath();
-          ctx.arc(d.x, d.y, d.radius + 4, animTime * 3.4, animTime * 3.4 + Math.PI * 1.25);
-          ctx.strokeStyle = 'rgba(0,87,255,0.48)';
+          ctx.arc(dx, dy, d.radius + 4, animTime * 3.4, animTime * 3.4 + Math.PI * 1.25);
+          ctx.strokeStyle = `rgba(${cobRgb},0.56)`;
           ctx.lineWidth = 1.8;
           ctx.stroke();
         } else if (d.isSiege) {
           ctx.beginPath();
-          ctx.arc(d.x, d.y, d.radius + 3, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(239,68,68,0.52)';
-          ctx.lineWidth = 1.5;
+          ctx.arc(dx, dy, d.radius + 3, 0, Math.PI * 2);
+          ctx.strokeStyle = `rgba(${crimRgb},0.58)`;
+          ctx.lineWidth = 1.6;
           ctx.stroke();
         }
         ctx.restore();
@@ -1876,11 +2625,11 @@
         ctx.globalAlpha = 1 - t;
         if (d.radius > 1) {
           ctx.beginPath(); ctx.arc(d.x, d.y, d.radius, 0, Math.PI * 2);
-          ctx.fillStyle = COLORS.ink; ctx.fill();
+          ctx.fillStyle = voidFill; ctx.fill();
         }
         ctx.beginPath();
         ctx.arc(d.x, d.y, d.baseRadius * (1 + t * 0.48), 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(11,11,15,0.30)';
+        ctx.strokeStyle = `rgba(${inkRgb},0.30)`;
         ctx.lineWidth = 1.2; ctx.stroke();
         ctx.restore();
       }
@@ -1889,20 +2638,109 @@
 
   function drawClaimedSpots() {
     if (!iteration || iteration.mode !== 'OPEN_SPACE' || !iteration.claimedSpots) return;
+    const pal = getPalette();
+    const emRgb = hexToRgb(pal.emerald);
     for (let i = 0; i < iteration.claimedSpots.length; i++) {
       const s = iteration.claimedSpots[i];
       ctx.save();
       ctx.beginPath(); ctx.arc(s.x, s.y, 40, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(16,185,129,0.09)'; ctx.fill();
-      ctx.strokeStyle = COLORS.emerald; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.stroke();
+      ctx.fillStyle = `rgba(${emRgb[0]},${emRgb[1]},${emRgb[2]},0.11)`; ctx.fill();
+      ctx.strokeStyle = pal.emerald; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.stroke();
       ctx.beginPath(); ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
-      ctx.fillStyle = COLORS.emerald; ctx.fill();
+      ctx.fillStyle = pal.emerald; ctx.fill();
       ctx.restore();
     }
   }
 
   function drawTargets() {
     if (!iteration || !iteration.targets) return;
+    const pal = getPalette();
+    const ratio = clamp(iteration.timer / iteration.duration, 0, 1);
+    const arcColor = getArcColor(ratio, iteration.mode === 'RUSH');
+
+    // Dedicated Light Ribbon rendering for SLICE wave
+    if (iteration.mode === 'SLICE' && iteration.sliceNodes) {
+      const nodes = iteration.sliceNodes;
+      ctx.save();
+
+      // Animated luminous guide corridor
+      ctx.beginPath();
+      ctx.moveTo(nodes[0].x, nodes[0].y);
+      for (let i = 1; i < nodes.length; i++) ctx.lineTo(nodes[i].x, nodes[i].y);
+      ctx.strokeStyle = pal.cobalt;
+      ctx.globalAlpha = 0.22;
+      ctx.lineWidth = 18;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      ctx.globalAlpha = 0.72;
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([8, 6]);
+      ctx.lineDashOffset = -animTime * 48;
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+
+      // Tapered calligraphic player light ribbon
+      if (iteration.sliceRibbon && iteration.sliceRibbon.length > 1) {
+        const rb = iteration.sliceRibbon;
+        for (let i = 1; i < rb.length; i++) {
+          const a = rb[i - 1], b = rb[i];
+          const fade = clamp(1 - b.age / 0.28, 0, 1);
+          const frac = i / rb.length;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = pal.cobalt;
+          ctx.globalAlpha = fade * 0.85;
+          ctx.lineWidth = 2 + frac * 10;
+          ctx.lineCap = 'round';
+          ctx.stroke();
+        }
+        ctx.globalAlpha = 1;
+      }
+
+      // Draw SLICE nodes
+      for (let i = 0; i < nodes.length; i++) {
+        const n = nodes[i];
+        if (n.hit) {
+          ctx.beginPath(); ctx.arc(n.x, n.y, n.radius * 0.45, 0, Math.PI * 2);
+          ctx.fillStyle = pal.emerald; ctx.globalAlpha = 0.32; ctx.fill(); ctx.globalAlpha = 1;
+          continue;
+        }
+        const isEnd = i === 0 || i === nodes.length - 1;
+        const isNext = iteration.sliceDir !== 0 && i === iteration.sliceHitIndex + iteration.sliceDir;
+        const pop = n.spawnAge < 0.24 ? lerp(0.15, 1.0, easeOutBack(n.spawnAge / 0.24)) : 1;
+        const r = Math.max(4, n.radius * pop);
+
+        ctx.beginPath(); ctx.arc(n.x, n.y, r + 9, 0, Math.PI * 2);
+        ctx.fillStyle = pal.targetHalo; ctx.fill();
+
+        if (isNext || (iteration.sliceDir === 0 && isEnd)) {
+          ctx.beginPath();
+          ctx.arc(n.x, n.y, r + 10 + Math.sin(animTime * 10) * 2.5, 0, Math.PI * 2);
+          ctx.strokeStyle = pal.cobalt; ctx.globalAlpha = 0.45; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
+        }
+
+        ctx.beginPath(); ctx.arc(n.x, n.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = pal.targetFill || pal.white; ctx.fill();
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = isNext || (iteration.sliceDir === 0 && isEnd) ? pal.cobalt : (pal.targetStroke || pal.ink);
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.arc(n.x, n.y, r + 5.5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ratio);
+        ctx.strokeStyle = arcColor; ctx.lineWidth = 3.4; ctx.lineCap = 'round'; ctx.stroke();
+
+        ctx.fillStyle = pal.cobalt;
+        ctx.font = '900 13px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(iteration.sliceDir === 0 && isEnd ? '◆' : '●', n.x, n.y + 0.5);
+      }
+      ctx.restore();
+      return;
+    }
 
     // Animated marching guide lines for CHAIN
     if (iteration.mode === 'CHAIN') {
@@ -1912,7 +2750,8 @@
         ctx.beginPath();
         ctx.moveTo(rem[0].x, rem[0].y);
         for (let i = 1; i < rem.length; i++) ctx.lineTo(rem[i].x, rem[i].y);
-        ctx.strokeStyle = 'rgba(0,87,255,0.42)';
+        ctx.strokeStyle = pal.cobalt;
+        ctx.globalAlpha = 0.44;
         ctx.lineWidth = 2.2;
         ctx.setLineDash([7, 6]);
         ctx.lineDashOffset = -animTime * 36;
@@ -1921,8 +2760,26 @@
       }
     }
 
-    const ratio = clamp(iteration.timer / iteration.duration, 0, 1);
-    const arcColor = getArcColor(ratio, iteration.mode === 'RUSH');
+    // Peripheral compass chevron pointing from last hit toward distant active target
+    if (lastHitPos && (iteration.mode === 'RUSH' || iteration.mode === 'CHAIN' || iteration.mode === 'SIEGE' || iteration.mode === 'CASCADE')) {
+      const primary = iteration.mode === 'CHAIN'
+        ? iteration.targets.find((t) => !t.hit && t.order === iteration.nextOrder)
+        : iteration.targets.find((t) => !t.hit);
+      if (primary && dist(lastHitPos.x, lastHitPos.y, primary.x, primary.y) > 220) {
+        const ang = Math.atan2(primary.y - lastHitPos.y, primary.x - lastHitPos.x);
+        const cx = lastHitPos.x + Math.cos(ang) * 44;
+        const cy = lastHitPos.y + Math.sin(ang) * 44;
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(ang);
+        ctx.globalAlpha = 0.42;
+        ctx.fillStyle = iteration.mode === 'RUSH' ? pal.amber : pal.cobalt;
+        ctx.beginPath();
+        ctx.moveTo(7, 0); ctx.lineTo(-4, -5); ctx.lineTo(-2, 0); ctx.lineTo(-4, 5);
+        ctx.closePath(); ctx.fill();
+        ctx.restore();
+      }
+    }
 
     for (let i = 0; i < iteration.targets.length; i++) {
       const t = iteration.targets[i];
@@ -1936,7 +2793,7 @@
           ctx.globalAlpha = frac * 0.28;
           ctx.beginPath();
           ctx.arc(t.trail[k].x, t.trail[k].y, t.trail[k].r * frac * 0.72, 0, Math.PI * 2);
-          ctx.fillStyle = COLORS.amber;
+          ctx.fillStyle = pal.amber;
           ctx.fill();
         }
         ctx.restore();
@@ -1947,18 +2804,18 @@
       const r = Math.max(4, t.radius * pop * beat);
 
       ctx.save();
-      // Luminous protective white halo
-      ctx.shadowColor = 'rgba(255,255,255,0.96)';
-      ctx.shadowBlur = 20;
+      // Fast-path double concentric halo (zero ctx.shadowBlur stalls!)
+      ctx.beginPath(); ctx.arc(t.x, t.y, r + 14, 0, Math.PI * 2);
+      ctx.fillStyle = pal.targetHalo; ctx.globalAlpha = 0.42; ctx.fill();
       ctx.beginPath(); ctx.arc(t.x, t.y, r + 7, 0, Math.PI * 2);
-      ctx.fillStyle = 'rgba(255,255,255,0.95)'; ctx.fill();
-      ctx.shadowBlur = 0;
+      ctx.globalAlpha = 0.94; ctx.fill();
+      ctx.globalAlpha = 1;
 
       // Blink precision brackets
       if (iteration.mode === 'BLINK') {
         const br = r + 10;
         const bl = 9;
-        ctx.strokeStyle = COLORS.cobalt;
+        ctx.strokeStyle = pal.cobalt;
         ctx.lineWidth = 2;
         [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([sx, sy]) => {
           ctx.beginPath();
@@ -1970,11 +2827,18 @@
       }
 
       ctx.beginPath(); ctx.arc(t.x, t.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = t.wrongFlash > 0.1 ? 'rgba(245,158,11,0.24)' : COLORS.white;
+      ctx.fillStyle = t.wrongFlash > 0.1 ? 'rgba(245,158,11,0.24)' : (pal.targetFill || pal.white);
       ctx.fill();
       ctx.lineWidth = 2.4;
-      ctx.strokeStyle = t.wrongFlash > 0.1 ? COLORS.amber : iteration.mode === 'SIEGE' ? COLORS.crimson : COLORS.ink;
+      ctx.strokeStyle = t.wrongFlash > 0.1 ? pal.amber : iteration.mode === 'SIEGE' ? pal.crimson : (pal.targetStroke || pal.ink);
       ctx.stroke();
+
+      // Subtle glowing bullseye ring for PURE Core bonus
+      if (iteration.mode !== 'HOLD') {
+        const pr = Math.max(11, r * 0.42);
+        ctx.beginPath(); ctx.arc(t.x, t.y, pr, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.amber; ctx.globalAlpha = 0.28; ctx.lineWidth = 1.3; ctx.stroke(); ctx.globalAlpha = 1;
+      }
 
       // Smooth RGB radial timer arc
       ctx.beginPath();
@@ -1986,12 +2850,22 @@
 
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
       if (iteration.mode === 'HOLD') {
+        // Thumb-occlusion safe outer progress ring (r + 18px)
+        const outerR = r + 18;
+        ctx.beginPath();
+        ctx.arc(t.x, t.y, outerR, 0, Math.PI * 2);
+        ctx.strokeStyle = pal.emerald; ctx.globalAlpha = 0.20; ctx.lineWidth = 6; ctx.stroke(); ctx.globalAlpha = 1;
         if (t.holdProgress > 0) {
           ctx.beginPath();
-          ctx.arc(t.x, t.y, Math.max(4, r - 3), -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * t.holdProgress);
-          ctx.strokeStyle = COLORS.emerald; ctx.lineWidth = 5; ctx.lineCap = 'round'; ctx.stroke();
+          ctx.arc(t.x, t.y, outerR, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * t.holdProgress);
+          ctx.strokeStyle = pal.emerald; ctx.lineWidth = 6; ctx.lineCap = 'round'; ctx.stroke();
+          // Outward pulse ripple confirming active hold under finger
+          const rp = (animTime * 2.2) % 1;
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, outerR + 4 + rp * 18, 0, Math.PI * 2);
+          ctx.strokeStyle = pal.emerald; ctx.globalAlpha = (1 - rp) * 0.35; ctx.lineWidth = 2; ctx.stroke(); ctx.globalAlpha = 1;
         }
-        ctx.fillStyle = COLORS.ink;
+        ctx.fillStyle = pal.targetText || pal.ink;
         ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
         ctx.fillText(t.holdProgress > 0 ? 'HOLD!' : 'HOLD', t.x, t.y);
       } else if (iteration.mode === 'CHAIN') {
@@ -1999,24 +2873,23 @@
         if (isNext) {
           ctx.beginPath();
           ctx.arc(t.x, t.y, r + 11 + Math.sin(animTime * 9) * 2.5, 0, Math.PI * 2);
-          ctx.strokeStyle = 'rgba(0,87,255,0.34)'; ctx.lineWidth = 1.6; ctx.stroke();
+          ctx.strokeStyle = pal.cobalt; ctx.globalAlpha = 0.36; ctx.lineWidth = 1.6; ctx.stroke(); ctx.globalAlpha = 1;
         }
-        ctx.fillStyle = isNext ? COLORS.cobalt : COLORS.ink;
+        ctx.fillStyle = isNext ? pal.cobalt : (pal.targetText || pal.ink);
         ctx.font = '900 16px "JetBrains Mono", Consolas, monospace';
         ctx.fillText(String(t.order), t.x, t.y + 0.5);
       } else if (iteration.mode === 'RUSH') {
-        // Velocity-aligned rotated chevron arrow!
         const ang = Math.atan2(t.vy, t.vx);
         ctx.save();
         ctx.translate(t.x, t.y);
         ctx.rotate(ang);
-        ctx.fillStyle = COLORS.amber;
+        ctx.fillStyle = pal.amber;
         ctx.beginPath();
         ctx.moveTo(9, 0); ctx.lineTo(-6, -7); ctx.lineTo(-3, 0); ctx.lineTo(-6, 7);
         ctx.closePath(); ctx.fill();
         ctx.restore();
       } else if (iteration.mode === 'SIEGE') {
-        ctx.fillStyle = COLORS.crimson;
+        ctx.fillStyle = pal.crimson;
         ctx.font = '900 14px "JetBrains Mono", Consolas, monospace';
         ctx.fillText('⊕', t.x, t.y + 0.5);
       } else {
@@ -2029,25 +2902,28 @@
 
   function drawBonusOrb() {
     if (!bonusOrb) return;
+    const pal = getPalette();
+    const emRgb = hexToRgb(pal.emerald);
     const o = bonusOrb;
     const r = o.radius * (1 + Math.sin(o.phase * 2) * 0.08);
     ctx.save();
     ctx.beginPath(); ctx.arc(o.x, o.y, r + 8, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(16,185,129,0.16)'; ctx.fill();
+    ctx.fillStyle = `rgba(${emRgb[0]},${emRgb[1]},${emRgb[2]},0.18)`; ctx.fill();
     ctx.beginPath(); ctx.arc(o.x, o.y, r, 0, Math.PI * 2);
-    ctx.fillStyle = COLORS.white; ctx.fill();
-    ctx.strokeStyle = COLORS.emerald; ctx.lineWidth = 2.6; ctx.stroke();
+    ctx.fillStyle = pal.targetFill || pal.white; ctx.fill();
+    ctx.strokeStyle = pal.emerald; ctx.lineWidth = 2.6; ctx.stroke();
     ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(animTime * 1.6);
-    ctx.fillStyle = COLORS.amber; ctx.fillRect(-5.5, -5.5, 11, 11); ctx.restore();
+    ctx.fillStyle = pal.amber; ctx.fillRect(-5.5, -5.5, 11, 11); ctx.restore();
     ctx.beginPath();
     ctx.arc(o.x, o.y, r + 5, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * clamp(o.timer / o.duration, 0, 1));
-    ctx.strokeStyle = COLORS.amber; ctx.lineWidth = 2.4; ctx.stroke();
+    ctx.strokeStyle = pal.amber; ctx.lineWidth = 2.4; ctx.stroke();
     ctx.restore();
   }
 
   function drawGhostTargets(dt) {
     if (gameState !== 'MENU') return;
-    if (ghostTargets.length < 3 && Math.random() < dt * 0.7) {
+    const pal = getPalette();
+    if (ghostTargets.length < 3 && rngFn() < dt * 0.7) {
       ghostTargets.push({ x: rand(50, viewW - 50), y: rand(50, viewH - 50), radius: rand(22, 34), age: 0, life: rand(1.6, 2.5) });
     }
     for (let i = ghostTargets.length - 1; i >= 0; i--) {
@@ -2058,14 +2934,48 @@
       ctx.save();
       ctx.globalAlpha = Math.sin(t * Math.PI) * 0.30;
       ctx.beginPath(); ctx.arc(g.x, g.y, g.radius, 0, Math.PI * 2);
-      ctx.fillStyle = COLORS.white; ctx.fill();
-      ctx.strokeStyle = COLORS.cobalt; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = pal.targetFill || pal.white; ctx.fill();
+      ctx.strokeStyle = pal.cobalt; ctx.lineWidth = 2; ctx.stroke();
       ctx.restore();
     }
   }
 
   function drawFX() {
-    // Hit ghosts (crisp elastic expansion flash on tap!)
+    const pal = getPalette();
+
+    // Phantom teleport warp-traces
+    for (let i = 0; i < warpTraces.length; i++) {
+      const w = warpTraces[i];
+      const a = 1 - w.age / w.life;
+      ctx.save();
+      ctx.globalAlpha = a * 0.42;
+      ctx.strokeStyle = pal.muted;
+      ctx.lineWidth = 1.6;
+      ctx.setLineDash([4, 5]);
+      ctx.beginPath();
+      ctx.moveTo(w.x1, w.y1);
+      ctx.lineTo(w.x2, w.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Electric Void Graze arcs
+    for (let i = 0; i < grazeArcs.length; i++) {
+      const ga = grazeArcs[i];
+      const a = 1 - ga.age / ga.life;
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.strokeStyle = ga.color;
+      ctx.lineWidth = 2.4 * a;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(ga.pts[0].x, ga.pts[0].y);
+      for (let p = 1; p < ga.pts.length; p++) ctx.lineTo(ga.pts[p].x, ga.pts[p].y);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Hit ghosts
     for (let i = 0; i < hitGhosts.length; i++) {
       const g = hitGhosts[i];
       const t = g.age / g.life;
@@ -2073,7 +2983,7 @@
       ctx.save();
       ctx.globalAlpha = (1 - t) * 0.78;
       ctx.beginPath(); ctx.arc(g.x, g.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = COLORS.white; ctx.fill();
+      ctx.fillStyle = pal.targetFill || pal.white; ctx.fill();
       ctx.strokeStyle = g.color; ctx.lineWidth = (1 - t) * 4; ctx.stroke();
       ctx.restore();
     }
@@ -2134,7 +3044,7 @@
       ctx.globalAlpha = t < 0.7 ? 1 : (1 - t) / 0.3;
       ctx.font = `800 ${f.size}px "JetBrains Mono", Consolas, monospace`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(255,255,255,0.95)'; ctx.strokeText(f.text, f.x, f.y);
+      ctx.lineWidth = 4; ctx.strokeStyle = pal.floaterStroke; ctx.strokeText(f.text, f.x, f.y);
       ctx.fillStyle = f.color; ctx.fillText(f.text, f.x, f.y);
       ctx.restore();
     }
@@ -2142,19 +3052,20 @@
 
   function drawReticle() {
     if (gameState !== 'PLAYING' || !primaryCursor.active || isCoarsePointer()) return;
+    const pal = getPalette();
     if (cursorTrail.length > 1) {
       ctx.save();
       for (let i = 1; i < cursorTrail.length; i++) {
         const a = cursorTrail[i - 1], b = cursorTrail[i];
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y);
-        ctx.strokeStyle = pulseSlowTimer > 0 ? COLORS.cobalt : COLORS.ink;
+        ctx.strokeStyle = pulseSlowTimer > 0 ? pal.cobalt : pal.ink;
         ctx.globalAlpha = Math.max(0, (1 - b.age / 0.22) * 0.22);
         ctx.lineWidth = 1.5; ctx.stroke();
       }
       ctx.restore();
     }
     ctx.save();
-    const col = holdingTarget || pulseSlowTimer > 0 ? COLORS.cobalt : COLORS.ink;
+    const col = holdingTarget || pulseSlowTimer > 0 ? pal.cobalt : pal.ink;
     ctx.beginPath(); ctx.arc(primaryCursor.x, primaryCursor.y, holdingTarget ? 18 : 13, 0, Math.PI * 2);
     ctx.strokeStyle = col; ctx.lineWidth = 1.7; ctx.stroke();
     ctx.beginPath(); ctx.arc(primaryCursor.x, primaryCursor.y, 2.2, 0, Math.PI * 2);
@@ -2163,9 +3074,10 @@
   }
 
   function render(dt) {
+    const pal = getPalette();
     ctx.save();
     ctx.clearRect(0, 0, viewW, viewH);
-    ctx.fillStyle = COLORS.bg;
+    ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, viewW, viewH);
 
     // Smooth harmonic damped shake instead of random harsh jitter
@@ -2218,11 +3130,11 @@
         countdownStep--;
         if (countdownStep > 0) {
           countdownTimer = 0.56;
-          showCountdownText(String(countdownStep), runMode === 'limitless' ? '∞ LIMITLESS' : `${activeLevelCfg.chapter} · ${activeLevelCfg.title}`);
+          showCountdownText(String(countdownStep), runMode === 'limitless' ? '∞ LIMITLESS' : runMode === 'daily' ? `◈ ${activeDailyInfo.dayCode}` : `${activeLevelCfg.chapter} · ${activeLevelCfg.title}`);
         } else if (countdownStep === 0) {
           countdownTimer = 0.38;
           WS.Audio.playTick(true);
-          showCountdownText('GO!', runMode === 'limitless' ? 'OUTLAST THE VOID' : `CLEAR ${activeLevelCfg.quota} WAVES!`);
+          showCountdownText('GO!', runMode === 'limitless' ? 'OUTLAST THE VOID' : runMode === 'daily' ? 'DAILY TRIAL!' : `CLEAR ${activeLevelCfg.quota} WAVES!`);
         } else {
           gameState = 'PLAYING';
           setOverlayVisibility('PLAYING');
@@ -2245,12 +3157,12 @@
           if (idx > 0) {
             WS.Audio.playBossShift();
             showPhaseBanner(bp.name);
-            spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.5, COLORS.crimson, 4, 0.55);
+            spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.5, getPalette().crimson, 4, 0.55);
           }
         }
       }
 
-      if (runMode === 'campaign' && !suddenDeath) {
+      if ((runMode === 'campaign' || runMode === 'daily') && !suddenDeath) {
         timeRemaining = Math.max(0, activeLevelCfg.duration - timeElapsed);
         const cs = Math.ceil(timeRemaining);
         if (cs <= 5 && cs > 0 && cs !== lastTickSecond) { lastTickSecond = cs; WS.Audio.playTick(true); }
@@ -2267,8 +3179,8 @@
         }
       }
 
-      const urgent = suddenDeath || (runMode === 'campaign' && timeRemaining <= 10);
-      WS.Audio.tickMusic(dt, true, rushMomentum, urgent, activeLevelCfg.level === 10);
+      const urgent = suddenDeath || ((runMode === 'campaign' || runMode === 'daily') && timeRemaining <= 10);
+      WS.Audio.tickMusic(dt, true, rushMomentum, urgent, runMode === 'campaign' && activeLevelCfg.level === 10, combo, pulseSlowTimer > 0);
       updateVignetteAmbient();
       updateBlackDots(dt);
       updateIteration(dt);
@@ -2292,10 +3204,10 @@
       if (document.hidden && gameState === 'PLAYING') pauseGame();
     });
 
-    canvas.addEventListener('pointerdown', handlePointerDown);
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerUp);
+    canvas.addEventListener('pointerdown', handlePointerDown, { passive: true });
+    window.addEventListener('pointermove', handlePointerMove, { passive: true });
+    window.addEventListener('pointerup', handlePointerUp, { passive: true });
+    window.addEventListener('pointercancel', handlePointerUp, { passive: true });
     canvas.addEventListener('contextmenu', (ev) => { if (gameState === 'PLAYING') ev.preventDefault(); });
 
     dom.btnPulse.addEventListener('click', (ev) => { ev.stopPropagation(); triggerWhiteoutPulse(); });
@@ -2315,10 +3227,14 @@
 
     dom.btnNextLevel.addEventListener('click', () => {
       WS.Audio.playUiClick();
-      if (activeLevelCfg.level < 10) requestCampaignLevel(activeLevelCfg.level + 1);
+      if (runMode === 'daily') startDailyTrial();
+      else if (activeLevelCfg.level < 10) requestCampaignLevel(activeLevelCfg.level + 1);
       else startLimitless();
     });
-    dom.btnReplayLevel.addEventListener('click', () => startCampaignLevel(activeLevelCfg.level));
+    dom.btnReplayLevel.addEventListener('click', () => {
+      if (runMode === 'daily') startDailyTrial();
+      else startCampaignLevel(activeLevelCfg.level);
+    });
     dom.btnMenuLc.addEventListener('click', returnToMenu);
 
     dom.btnRetryLevel.addEventListener('click', restartActiveRun);
@@ -2345,6 +3261,7 @@
     requestCampaignLevel,
     startCampaignLevel,
     startLimitless,
+    startDailyTrial,
     restartActiveRun,
     returnToMenu,
     pauseGame,

@@ -1,8 +1,8 @@
-/* WHITESPACE v2.0.0 — Offline-first Service Worker (never touches IndexedDB) */
+/* WHITESPACE v2.2.0 — Offline-first Service Worker (never touches IndexedDB) */
 'use strict';
 
 const CACHE_PREFIX = 'whitespace-shell-';
-const CACHE_VERSION = '2.1.0';
+const CACHE_VERSION = '2.2.0';
 const CACHE_NAME = `${CACHE_PREFIX}v${CACHE_VERSION}`;
 
 const SHELL_ASSETS = [

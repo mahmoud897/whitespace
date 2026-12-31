@@ -1,4 +1,4 @@
-/* WHITESPACE v2.1.0 — Central Configuration, Story Chapters & Mechanics Registry */
+/* WHITESPACE v2.2.0 — Central Configuration, Story Chapters, Themes & Mechanics Registry */
 (() => {
   'use strict';
 
@@ -39,6 +39,211 @@
       xpMult: 1.35
     }
   };
+
+  const THEMES = {
+    paper: {
+      id: 'paper',
+      name: 'Paper',
+      desc: 'Crisp Swiss white studio canvas.',
+      minXp: 0,
+      unlockText: 'Default',
+      darkMode: false,
+      themeColor: '#FAFAFC',
+      bg: '#FAFAFC',
+      grid: '#E2E2EC',
+      ink: '#0B0B0F',
+      inkSoft: '#27272A',
+      inkRim: 'rgba(255,255,255,0.18)',
+      voidFill: '#0B0B0F',
+      voidOutline: '',
+      targetFill: '#FFFFFF',
+      targetStroke: '#0B0B0F',
+      targetText: '#0B0B0F',
+      muted: '#71717A',
+      cobalt: '#0057FF',
+      emerald: '#10B981',
+      amber: '#F59E0B',
+      crimson: '#EF4444',
+      white: '#FFFFFF',
+      targetHalo: 'rgba(255,255,255,0.92)',
+      floaterStroke: 'rgba(255,255,255,0.95)',
+      floaterInk: '#0B0B0F'
+    },
+    obsidian: {
+      id: 'obsidian',
+      name: 'Obsidian',
+      desc: 'Night-friendly deep charcoal & radiant light.',
+      minXp: 0,
+      unlockText: 'Default',
+      darkMode: true,
+      themeColor: '#0D0E14',
+      bg: '#14161F',
+      grid: '#232738',
+      ink: '#F4F4F8',
+      inkSoft: '#D4D4DC',
+      inkRim: 'rgba(255,255,255,0.22)',
+      voidFill: '#030306',
+      voidOutline: 'rgba(248,113,113,0.58)',
+      targetFill: '#FFFFFF',
+      targetStroke: '#4F8CFF',
+      targetText: '#0B0B0F',
+      muted: '#9CA3AF',
+      cobalt: '#4F8CFF',
+      emerald: '#34D399',
+      amber: '#FBBF24',
+      crimson: '#F87171',
+      white: '#161822',
+      targetHalo: 'rgba(255,255,255,0.22)',
+      floaterStroke: 'rgba(13,14,20,0.96)',
+      floaterInk: '#F4F4F8'
+    },
+    parchment: {
+      id: 'parchment',
+      name: 'Parchment',
+      desc: 'Warm archival cream & espresso ink.',
+      minXp: 1000,
+      unlockText: 'Silver (1,000 XP)',
+      darkMode: false,
+      themeColor: '#F5EFE6',
+      bg: '#F5EFE6',
+      grid: '#E0D6C6',
+      ink: '#221C16',
+      inkSoft: '#4A3F35',
+      inkRim: 'rgba(255,252,245,0.22)',
+      voidFill: '#1C1713',
+      voidOutline: '',
+      targetFill: '#FFFDF8',
+      targetStroke: '#1C1713',
+      targetText: '#1C1713',
+      muted: '#7A6E62',
+      cobalt: '#1D4ED8',
+      emerald: '#0F766E',
+      amber: '#D97706',
+      crimson: '#DC2626',
+      white: '#FFFDF8',
+      targetHalo: 'rgba(255,253,248,0.92)',
+      floaterStroke: 'rgba(245,239,230,0.96)',
+      floaterInk: '#221C16'
+    },
+    blueprint: {
+      id: 'blueprint',
+      name: 'Blueprint',
+      desc: 'Architectural drafting slate & cyan lines.',
+      minXp: 3000,
+      unlockText: 'Gold (3,000 XP)',
+      darkMode: true,
+      themeColor: '#0A1E3D',
+      bg: '#0E2447',
+      grid: '#1A3A6B',
+      ink: '#E6F2FF',
+      inkSoft: '#BBD6F2',
+      inkRim: 'rgba(186,230,253,0.22)',
+      voidFill: '#040B18',
+      voidOutline: 'rgba(251,113,133,0.55)',
+      targetFill: '#F0F7FF',
+      targetStroke: '#38BDF8',
+      targetText: '#0A1E3D',
+      muted: '#8AB0D9',
+      cobalt: '#38BDF8',
+      emerald: '#34D399',
+      amber: '#FBBF24',
+      crimson: '#FB7185',
+      white: '#102A52',
+      targetHalo: 'rgba(56,189,248,0.24)',
+      floaterStroke: 'rgba(10,30,61,0.96)',
+      floaterInk: '#E6F2FF'
+    }
+  };
+
+  const COLORBLIND_OVERRIDES = {
+    light: {
+      cobalt: '#0072B2',
+      emerald: '#009E73',
+      amber: '#E69F00',
+      crimson: '#D55E00'
+    },
+    dark: {
+      cobalt: '#56B4E9',
+      emerald: '#45D9B0',
+      amber: '#F0C040',
+      crimson: '#FF8A4C'
+    }
+  };
+
+  const DAILY_MODIFIERS = [
+    {
+      id: 'pure_focus',
+      name: 'PURE FOCUS',
+      shortDesc: 'Bullseye Pure Core hits grant 2× points & extra Pulse!',
+      badge: '2× PURE',
+      pureMult: 2.0,
+      grazeMult: 1.0,
+      sliceWeight: 18,
+      orbitBias: false,
+      livesOverride: 0,
+      startMomentum: 1.0
+    },
+    {
+      id: 'graze_frenzy',
+      name: 'GRAZE FRENZY',
+      shortDesc: 'Skim near Void Dots for 2× Graze score & surge charge.',
+      badge: '2× GRAZE',
+      pureMult: 1.0,
+      grazeMult: 2.0,
+      sliceWeight: 16,
+      orbitBias: false,
+      livesOverride: 0,
+      startMomentum: 1.0
+    },
+    {
+      id: 'razor_slice',
+      name: 'RIBBON CUT',
+      shortDesc: 'Heavy Light Slice wave rotation with fluid multi-node paths.',
+      badge: 'SLICE+',
+      pureMult: 1.0,
+      grazeMult: 1.0,
+      sliceWeight: 42,
+      orbitBias: false,
+      livesOverride: 0,
+      startMomentum: 1.0
+    },
+    {
+      id: 'glass_cannon',
+      name: 'GLASS CANNON',
+      shortDesc: '2♥ high stakes, crisp score multiplier — stay razor sharp!',
+      badge: '2♥ RISK',
+      pureMult: 1.25,
+      grazeMult: 1.25,
+      sliceWeight: 18,
+      orbitBias: false,
+      livesOverride: 2,
+      startMomentum: 1.25
+    },
+    {
+      id: 'orbit_storm',
+      name: 'ORBIT STORM',
+      shortDesc: 'Vortex & Orbit guard dots surge around targets all run.',
+      badge: 'VORTEX',
+      pureMult: 1.0,
+      grazeMult: 1.35,
+      sliceWeight: 16,
+      orbitBias: true,
+      livesOverride: 0,
+      startMomentum: 1.0
+    },
+    {
+      id: 'overdrive_rush',
+      name: 'VELOCITY',
+      shortDesc: 'Start at 1.4× Momentum with brisk tempos from Wave 1.',
+      badge: '1.4× START',
+      pureMult: 1.15,
+      grazeMult: 1.0,
+      sliceWeight: 20,
+      orbitBias: false,
+      livesOverride: 0,
+      startMomentum: 1.4
+    }
+  ];
 
   const MECHANICS_GUIDE = {
     target: {
@@ -145,6 +350,27 @@
       shortRule: 'Optional green-gold gem. Clears nearby ink & restores +1 ♥.',
       visual: 'bonus_orb',
       accent: '#10B981'
+    },
+    slice: {
+      id: 'slice',
+      name: 'Light Slice',
+      shortRule: 'Swipe smoothly through the lit nodes in one unbroken ribbon.',
+      visual: 'slice',
+      accent: '#0057FF'
+    },
+    pure_core: {
+      id: 'pure_core',
+      name: 'Pure Core',
+      shortRule: 'Tap the glowing inner bullseye for +35% bonus score & Pulse.',
+      visual: 'pure_core',
+      accent: '#F59E0B'
+    },
+    void_graze: {
+      id: 'void_graze',
+      name: 'Void Graze',
+      shortRule: 'Valid taps or slices skimming a Void Dot spark bonus energy!',
+      visual: 'void_graze',
+      accent: '#0057FF'
     }
   };
 
@@ -157,7 +383,7 @@
       story: 'The canvas awakens in pure silence. A few stray droplets of ink gather — claim the first pockets of light before the screen dims.',
       tip: 'Only solid black dots hurt you. Tapping empty white space is safe during target waves.',
       newMechanics: ['target', 'void', 'open_space', 'pulse'],
-      guideMechanics: ['target', 'void', 'open_space', 'pulse', 'bonus_orb'],
+      guideMechanics: ['target', 'void', 'open_space', 'pure_core', 'pulse', 'bonus_orb'],
       duration: 60,
       quota: 16,
       star2Score: 3400,
@@ -183,7 +409,7 @@
       story: 'The droplets refuse to stay still. Currents sweep across the paper while numbered light nodes call for order.',
       tip: 'Scan for 1 first during Chain waves — tapping out of order shaves off 0.18s.',
       newMechanics: ['drift', 'chain'],
-      guideMechanics: ['drift', 'chain', 'open_space'],
+      guideMechanics: ['drift', 'chain', 'void_graze', 'open_space'],
       duration: 120,
       quota: 34,
       star2Score: 9000,
@@ -234,11 +460,11 @@
       level: 4,
       chapter: 'CHAPTER IV',
       title: 'PULSE STORM',
-      subtitle: 'Fleeing Rush Runners and shrinking Blink nodes test your thumb speed.',
-      story: 'Sparks break free and dart across the void! Chase fleeing Rush Runners and strike Blink targets while they are still wide.',
-      tip: 'Aim slightly ahead of a Rush Runner’s arrow direction to catch it first tap.',
-      newMechanics: ['rush', 'blink'],
-      guideMechanics: ['rush', 'blink', 'cascade'],
+      subtitle: 'Light Slice ribbons, fleeing Rush Runners & shrinking Blink nodes.',
+      story: 'Sparks break free and dart across the void! Carve fluid Light Slice ribbons, chase Rush Runners & strike Blink nodes early.',
+      tip: 'Drag straight through Light Slice nodes from either end — and aim ahead of Rush Runners.',
+      newMechanics: ['rush', 'blink', 'slice'],
+      guideMechanics: ['slice', 'rush', 'blink', 'cascade'],
       duration: 135,
       quota: 42,
       star2Score: 15200,
@@ -250,15 +476,16 @@
       speed: 1.10,
       dotTypes: ['pulse', 'drift', 'orbit', 'splitter'],
       modes: [
-        { key: 'MULTI', weight: 24 },
-        { key: 'OPEN_SPACE', weight: 16 },
+        { key: 'MULTI', weight: 22 },
+        { key: 'OPEN_SPACE', weight: 14 },
         { key: 'CHAIN', weight: 14 },
         { key: 'HOLD', weight: 12 },
         { key: 'CASCADE', weight: 14 },
         { key: 'BLINK', weight: 18 },
-        { key: 'RUSH', weight: 22 }
+        { key: 'RUSH', weight: 20 },
+        { key: 'SLICE', weight: 20 }
       ],
-      unlockTag: 'Rush Runner · Blink'
+      unlockTag: 'Light Slice · Rush · Blink'
     },
     {
       level: 5,
@@ -286,7 +513,8 @@
         { key: 'CASCADE', weight: 14 },
         { key: 'BLINK', weight: 14 },
         { key: 'RUSH', weight: 18 },
-        { key: 'SIEGE', weight: 24 }
+        { key: 'SIEGE', weight: 24 },
+        { key: 'SLICE', weight: 14 }
       ],
       unlockTag: 'Siege Rings · 4-Dash'
     },
@@ -317,7 +545,8 @@
         { key: 'CASCADE', weight: 16 },
         { key: 'BLINK', weight: 14 },
         { key: 'RUSH', weight: 18 },
-        { key: 'SIEGE', weight: 18 }
+        { key: 'SIEGE', weight: 18 },
+        { key: 'SLICE', weight: 14 }
       ],
       unlockTag: 'Phantom Dots'
     },
@@ -348,7 +577,8 @@
         { key: 'CASCADE', weight: 16 },
         { key: 'BLINK', weight: 16 },
         { key: 'RUSH', weight: 22 },
-        { key: 'SIEGE', weight: 22 }
+        { key: 'SIEGE', weight: 22 },
+        { key: 'SLICE', weight: 14 }
       ],
       unlockTag: 'Vortex Dots'
     },
@@ -379,7 +609,8 @@
         { key: 'CASCADE', weight: 16 },
         { key: 'BLINK', weight: 20 },
         { key: 'RUSH', weight: 20 },
-        { key: 'SIEGE', weight: 20 }
+        { key: 'SIEGE', weight: 20 },
+        { key: 'SLICE', weight: 16 }
       ],
       unlockTag: '5-Dot Blitz'
     },
@@ -410,7 +641,8 @@
         { key: 'CASCADE', weight: 18 },
         { key: 'BLINK', weight: 18 },
         { key: 'RUSH', weight: 22 },
-        { key: 'SIEGE', weight: 22 }
+        { key: 'SIEGE', weight: 22 },
+        { key: 'SLICE', weight: 16 }
       ],
       unlockTag: 'Overdrive Gauntlet'
     },
@@ -441,15 +673,16 @@
         { key: 'CASCADE', weight: 16 },
         { key: 'BLINK', weight: 18 },
         { key: 'RUSH', weight: 22 },
-        { key: 'SIEGE', weight: 24 }
+        { key: 'SIEGE', weight: 24 },
+        { key: 'SLICE', weight: 16 }
       ],
       bossPhases: [
         { name: 'PHASE I · SWARM', startSec: 0, dotTypes: ['pulse', 'drift', 'splitter'], modes: ['MULTI', 'OPEN_SPACE', 'CASCADE'], speedMult: 1.0 },
         { name: 'PHASE II · ORBIT SIEGE', startSec: 30, dotTypes: ['orbit', 'vortex'], modes: ['SIEGE', 'HOLD', 'MULTI'], speedMult: 1.08 },
-        { name: 'PHASE III · INK DELUGE', startSec: 60, dotTypes: ['drift', 'splitter', 'phantom'], modes: ['OPEN_SPACE', 'RUSH', 'BLINK'], speedMult: 1.14 },
+        { name: 'PHASE III · INK DELUGE', startSec: 60, dotTypes: ['drift', 'splitter', 'phantom'], modes: ['OPEN_SPACE', 'RUSH', 'BLINK', 'SLICE'], speedMult: 1.14 },
         { name: 'PHASE IV · WARP BLITZ', startSec: 90, dotTypes: ['phantom', 'orbit', 'drift'], modes: ['CHAIN', 'CASCADE', 'RUSH'], speedMult: 1.2 },
         { name: 'PHASE V · GRAVITY COLLAPSE', startSec: 120, dotTypes: ['vortex', 'splitter', 'orbit'], modes: ['SIEGE', 'BLINK', 'MULTI'], speedMult: 1.26 },
-        { name: 'PHASE VI · PURE OVERDRIVE', startSec: 150, dotTypes: ['drift', 'orbit', 'splitter', 'phantom', 'vortex'], modes: ['MULTI', 'RUSH', 'SIEGE', 'BLINK', 'CHAIN'], speedMult: 1.34 }
+        { name: 'PHASE VI · PURE OVERDRIVE', startSec: 150, dotTypes: ['drift', 'orbit', 'splitter', 'phantom', 'vortex'], modes: ['MULTI', 'RUSH', 'SIEGE', 'BLINK', 'CHAIN', 'SLICE'], speedMult: 1.34 }
       ],
       unlockTag: 'Boss Finale · 6 Phases'
     }
@@ -474,27 +707,27 @@
     {
       tier: 4, name: 'SWARM', minWave: 24, baseDots: 40, speed: 1.14, telegraph: 0.48, xpMult: 1.45,
       dotTypes: ['pulse', 'drift', 'orbit', 'splitter'],
-      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'CASCADE', 'BLINK', 'RUSH']
+      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'CASCADE', 'BLINK', 'RUSH', 'SLICE']
     },
     {
       tier: 5, name: 'ECLIPSE', minWave: 36, baseDots: 52, speed: 1.22, telegraph: 0.45, xpMult: 1.65,
       dotTypes: ['drift', 'orbit', 'splitter', 'phantom'],
-      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'HOLD', 'BLINK', 'RUSH', 'SIEGE']
+      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'HOLD', 'BLINK', 'RUSH', 'SIEGE', 'SLICE']
     },
     {
       tier: 6, name: 'VORTEX', minWave: 50, baseDots: 64, speed: 1.30, telegraph: 0.42, xpMult: 1.85,
       dotTypes: ['drift', 'orbit', 'splitter', 'phantom', 'vortex'],
-      modes: ['MULTI', 'CHAIN', 'CASCADE', 'BLINK', 'RUSH', 'SIEGE']
+      modes: ['MULTI', 'CHAIN', 'CASCADE', 'BLINK', 'RUSH', 'SIEGE', 'SLICE']
     },
     {
       tier: 7, name: 'SINGULARITY', minWave: 68, baseDots: 76, speed: 1.38, telegraph: 0.39, xpMult: 2.1,
       dotTypes: ['drift', 'orbit', 'splitter', 'phantom', 'vortex'],
-      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'HOLD', 'CASCADE', 'BLINK', 'RUSH', 'SIEGE']
+      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'HOLD', 'CASCADE', 'BLINK', 'RUSH', 'SIEGE', 'SLICE']
     },
     {
       tier: 8, name: 'BEYOND', minWave: 90, baseDots: 88, speed: 1.48, telegraph: 0.36, xpMult: 2.4,
       dotTypes: ['drift', 'orbit', 'splitter', 'phantom', 'vortex'],
-      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'CASCADE', 'BLINK', 'RUSH', 'SIEGE']
+      modes: ['MULTI', 'OPEN_SPACE', 'CHAIN', 'CASCADE', 'BLINK', 'RUSH', 'SIEGE', 'SLICE']
     }
   ];
 
@@ -528,12 +761,16 @@
     { id: 'star_collector', name: 'Constellation', desc: 'Earn 15+ total Campaign stars.', tier: 'gold', xp: 400, icon: '★' },
     { id: 'perfectionist', name: 'Pure White', desc: 'Earn all 30/30 Campaign stars.', tier: 'mythic', xp: 1200, icon: '✧' },
     { id: 'limitless_25', name: 'Endless Runner', desc: 'Reach Wave 25 in Limitless mode.', tier: 'gold', xp: 360, icon: '∞' },
-    { id: 'limitless_50', name: 'Void Walker', desc: 'Reach Wave 50 in Limitless mode.', tier: 'mythic', xp: 750, icon: '◈' }
+    { id: 'limitless_50', name: 'Void Walker', desc: 'Reach Wave 50 in Limitless mode.', tier: 'mythic', xp: 750, icon: '◈' },
+    { id: 'pure_architect', name: 'Pure Architect', desc: 'Land 15 bullseye Pure Core hits in one run.', tier: 'gold', xp: 380, icon: '◉' },
+    { id: 'edge_dancer', name: 'Edge Dancer', desc: 'Trigger 25 lifetime Void Dot Grazes.', tier: 'silver', xp: 280, icon: '↯' },
+    { id: 'ribbon_weaver', name: 'Ribbon Weaver', desc: 'Complete 15 lifetime Light Slice waves.', tier: 'silver', xp: 280, icon: '〜' },
+    { id: 'daily_ritual', name: 'Daily Ritual', desc: 'Finish a Daily Seeded Trial.', tier: 'bronze', xp: 220, icon: '◈' }
   ];
 
   WS.CONFIG = {
-    APP_VERSION: '2.1.0',
-    BUILD_NUMBER: 210,
+    APP_VERSION: '2.2.0',
+    BUILD_NUMBER: 220,
     GITHUB_REPO: 'mahmoud897/whitespace',
     DB_NAME: 'whitespace_db',
     DB_VERSION: 2,
@@ -541,6 +778,9 @@
     MIRROR_KEY: 'whitespace_db_mirror_v2',
     MAX_CANVAS_DPR: 2,
     DIFFICULTIES,
+    THEMES,
+    COLORBLIND_OVERRIDES,
+    DAILY_MODIFIERS,
     MECHANICS_GUIDE,
     CAMPAIGN_LEVELS,
     LIMITLESS_TIERS,

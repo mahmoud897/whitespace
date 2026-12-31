@@ -1,4 +1,4 @@
-/* WHITESPACE v2.1.0 — 4-Tab Mobile Hub, Story Path, Briefings, Field Guide & Deferred Toasts */
+/* WHITESPACE v2.2.0 — 4-Tab Mobile Hub, Story Path, Briefings, Daily Trial, Themes & Toasts */
 (() => {
   'use strict';
 
@@ -47,6 +47,9 @@
       case 'vortex': return '<div class="md-vortex"></div>';
       case 'pulse': return '<div class="md-pulse"></div>';
       case 'bonus_orb': return '<div class="md-orb"></div>';
+      case 'slice': return '<div class="md-slice"></div>';
+      case 'pure_core': return '<div class="md-pure"></div>';
+      case 'void_graze': return '<div class="md-graze"></div>';
       default: return '<div class="md-target"></div>';
     }
   }
@@ -187,12 +190,26 @@
     return Boolean(el && !el.classList.contains('hidden'));
   }
 
+  function applyThemeAndAccessibility(settings) {
+    const s = settings || {};
+    const themeId = s.theme && CFG.THEMES && CFG.THEMES[s.theme] ? s.theme : 'paper';
+    const themeCfg = CFG.THEMES ? CFG.THEMES[themeId] : null;
+    document.documentElement.dataset.theme = themeId;
+    document.body.classList.toggle('left-handed', s.pulseHand === 'left');
+    document.body.classList.toggle('colorblind', Boolean(s.colorblindMode));
+    const metaTheme = document.querySelector('meta[name="theme-color"]');
+    if (metaTheme && themeCfg && themeCfg.themeColor) {
+      metaTheme.setAttribute('content', themeCfg.themeColor);
+    }
+  }
+
   /* -----------------------------------------------------------------------
    * Hub & Tab Renderers
    * ----------------------------------------------------------------------- */
   function renderHub() {
     const snap = WS.DB.getSnapshot();
     const p = snap.profile;
+    applyThemeAndAccessibility(p.settings);
     const rank = WS.Progression.getRankForXp(p.xp);
     const lvlInfo = WS.Progression.getPlayerLevelInfo(p.xp);
     const totalStars = WS.DB.getTotalStars();
@@ -253,6 +270,23 @@
         : 'No timer · Smart adaptive AI';
     }
 
+    const dailyInfo = WS.Progression.getDailySeedInfo();
+    const dailyTag = document.getElementById('dailyModifierTag');
+    const dailySub = document.getElementById('btnDailySub');
+    const dailyStreak = document.getElementById('dailyStreakPill');
+    if (dailyTag && dailyInfo.modifier) {
+      dailyTag.textContent = `${dailyInfo.dayCode} · ${dailyInfo.modifier.name}`;
+    }
+    if (dailySub && dailyInfo.modifier) {
+      const playedToday = p.dailyBestDate === dailyInfo.dateKey;
+      dailySub.textContent = playedToday
+        ? `Today Best: ${(p.dailyBestScore || 0).toLocaleString()} pts · ${dailyInfo.modifier.badge}`
+        : `${dailyInfo.modifier.shortDesc}`;
+    }
+    if (dailyStreak) {
+      dailyStreak.textContent = `${p.dailyStreak || 0}d`;
+    }
+
     document.getElementById('statBestScore').textContent = p.bestScore.toLocaleString();
     document.getElementById('statBestLevel').textContent = `${Math.min(10, highest)}/10`;
     document.getElementById('statBestReaction').textContent = formatMs(p.bestReactionMs);
@@ -270,6 +304,8 @@
     setCheck('toggleShake', p.settings.shakeEnabled);
     setCheck('toggleHaptics', p.settings.hapticsEnabled);
     setCheck('toggleBriefings', p.settings.showBriefings !== false);
+    setCheck('toggleColorblind', Boolean(p.settings.colorblindMode));
+    setCheck('toggleLeftHanded', p.settings.pulseHand === 'left');
     setCheck('toggleSoundPause', p.settings.soundEnabled);
     setCheck('toggleMusicPause', p.settings.musicEnabled);
     setCheck('toggleShakePause', p.settings.shakeEnabled);
@@ -385,6 +421,33 @@
       fgHost.dataset.ready = '1';
     }
 
+    const themeHost = document.getElementById('themePicker');
+    if (themeHost && CFG.THEMES) {
+      const currentTheme = snap.profile.settings.theme || 'paper';
+      themeHost.innerHTML = Object.values(CFG.THEMES).map((t) => {
+        const unlocked = WS.Progression.isThemeUnlocked(t, snap);
+        const active = currentTheme === t.id;
+        return `
+          <button type="button" class="theme-swatch ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}" data-theme-id="${t.id}" ${unlocked ? '' : 'disabled'}>
+            <span class="theme-dot" style="background:${t.bg};box-shadow:inset 0 0 0 4px ${t.cobalt};"></span>
+            <span class="theme-swatch-meta">
+              <strong>${t.name}</strong>
+              <span>${unlocked ? (active ? 'Active' : t.unlockText) : `Unlock: ${t.unlockText}`}</span>
+            </span>
+          </button>
+        `;
+      }).join('');
+      themeHost.querySelectorAll('[data-theme-id]').forEach((btn) => {
+        btn.addEventListener('click', async () => {
+          const tid = btn.dataset.themeId;
+          const tcfg = CFG.THEMES[tid];
+          if (!tcfg || !WS.Progression.isThemeUnlocked(tcfg, WS.DB.getSnapshot())) return;
+          WS.Audio.playUiClick();
+          await WS.DB.saveProfile({ settings: { theme: tid } });
+        });
+      });
+    }
+
     const engineEl = document.getElementById('dbEngineStatus');
     if (engineEl) {
       engineEl.textContent = WS.DB.isUsingIndexedDB()
@@ -418,8 +481,14 @@
         histEl.innerHTML = '<div class="history-empty">No completed runs yet.</div>';
       } else {
         histEl.innerHTML = snap.history.slice(0, 6).map((h) => {
-          const title = h.mode === 'limitless' ? `∞ W${h.wave || 0}` : `CH ${h.level || 1} ${h.cleared ? '✓' : '×'}`;
-          const extra = h.mode === 'limitless' ? `${(h.score || 0).toLocaleString()} pts` : `${h.stars || 0}★ · ${(h.score || 0).toLocaleString()}`;
+          const title = h.mode === 'limitless'
+            ? `∞ W${h.wave || 0}`
+            : h.mode === 'daily'
+              ? `◈ ${h.dateKey ? h.dateKey.slice(5) : 'DAILY'}`
+              : `CH ${h.level || 1} ${h.cleared ? '✓' : '×'}`;
+          const extra = h.mode === 'limitless' || h.mode === 'daily'
+            ? `${(h.score || 0).toLocaleString()} pts`
+            : `${h.stars || 0}★ · ${(h.score || 0).toLocaleString()}`;
           return `<div class="history-row"><span>${title}</span><span>${extra}</span><span>+${h.xp || 0} XP</span></div>`;
         }).join('');
       }
@@ -478,6 +547,11 @@
       if (WS.Game) WS.Game.startLimitless();
     });
 
+    document.getElementById('btnPlayDaily').addEventListener('click', () => {
+      WS.Audio.playUiClick();
+      if (WS.Game) WS.Game.startDailyTrial();
+    });
+
     // Briefing actions
     document.getElementById('btnCloseBriefing').addEventListener('click', () => {
       WS.Audio.playUiClick();
@@ -516,6 +590,14 @@
     ['toggleShake', 'toggleShakePause'].forEach((id) => bindToggle(id, 'shakeEnabled', () => {}));
     ['toggleHaptics', 'toggleHapticsPause'].forEach((id) => bindToggle(id, 'hapticsEnabled', (v) => { WS.Audio.hapticsEnabled = v; }));
     bindToggle('toggleBriefings', 'showBriefings', () => {});
+    bindToggle('toggleColorblind', 'colorblindMode', () => {});
+    const lhEl = document.getElementById('toggleLeftHanded');
+    if (lhEl) {
+      lhEl.addEventListener('change', async () => {
+        WS.Audio.playUiClick();
+        await WS.DB.saveProfile({ settings: { pulseHand: lhEl.checked ? 'left' : 'right' } });
+      });
+    }
 
     // Update banner & controls
     document.getElementById('btnApplyUpdateBanner').addEventListener('click', async () => {
