@@ -1,4 +1,4 @@
-/* WHITESPACE v2.0.0 — Central Configuration & Content Registry */
+/* WHITESPACE v2.1.0 — Central Configuration, Story Chapters & Mechanics Registry */
 (() => {
   'use strict';
 
@@ -40,11 +40,124 @@
     }
   };
 
+  const MECHANICS_GUIDE = {
+    target: {
+      id: 'target',
+      name: 'White Target',
+      shortRule: 'Tap the white ring before its outer timer arc runs out.',
+      visual: 'target',
+      accent: '#0057FF'
+    },
+    void: {
+      id: 'void',
+      name: 'Void Dot',
+      shortRule: 'Wait out dashed telegraphs. Never tap a solid black dot (-1 ♥).',
+      visual: 'void',
+      accent: '#0B0B0F'
+    },
+    open_space: {
+      id: 'open_space',
+      name: 'Open White',
+      shortRule: 'Tap empty white areas away from dots to burst nearby ink.',
+      visual: 'open_space',
+      accent: '#10B981'
+    },
+    drift: {
+      id: 'drift',
+      name: 'Drifting Ink',
+      shortRule: 'Moving black dots leave a faint tail and bounce off walls.',
+      visual: 'drift',
+      accent: '#0B0B0F'
+    },
+    chain: {
+      id: 'chain',
+      name: 'Chain 1→2→3',
+      shortRule: 'Tap numbered targets strictly in ascending order.',
+      visual: 'chain',
+      accent: '#0057FF'
+    },
+    orbit: {
+      id: 'orbit',
+      name: 'Orbit Guard',
+      shortRule: 'Guard dots circle white targets. Time your tap cleanly inside.',
+      visual: 'orbit',
+      accent: '#0B0B0F'
+    },
+    hold: {
+      id: 'hold',
+      name: 'Hold Anchor',
+      shortRule: 'Press and hold your finger inside until the green ring closes.',
+      visual: 'hold',
+      accent: '#10B981'
+    },
+    cascade: {
+      id: 'cascade',
+      name: 'Cascade Relay',
+      shortRule: 'Each tap instantly spawns the next node — chain every hop fast.',
+      visual: 'cascade',
+      accent: '#0057FF'
+    },
+    rush: {
+      id: 'rush',
+      name: 'Rush Runner',
+      shortRule: 'A fast fleeing light node (»). Chase and tap it before time expires.',
+      visual: 'rush',
+      accent: '#F59E0B'
+    },
+    blink: {
+      id: 'blink',
+      name: 'Blink Target',
+      shortRule: 'Starts huge and shrinks fast. Earlier taps earn huge bonus points.',
+      visual: 'blink',
+      accent: '#0057FF'
+    },
+    siege: {
+      id: 'siege',
+      name: 'Siege Ring',
+      shortRule: 'Red-tipped dots close around the beacon. Smash center to shatter all!',
+      visual: 'siege',
+      accent: '#EF4444'
+    },
+    phantom: {
+      id: 'phantom',
+      name: 'Phantom Dot',
+      shortRule: 'Flickers out and teleports elsewhere. Watch for its new telegraph.',
+      visual: 'phantom',
+      accent: '#52525B'
+    },
+    vortex: {
+      id: 'vortex',
+      name: 'Vortex Dot',
+      shortRule: 'Blue-ringed dots spiral inward and out around targets.',
+      visual: 'vortex',
+      accent: '#0057FF'
+    },
+    pulse: {
+      id: 'pulse',
+      name: 'Whiteout Pulse',
+      shortRule: 'At 100%, tap the bottom-right button to blast dots & slow time.',
+      visual: 'pulse',
+      accent: '#0057FF'
+    },
+    bonus_orb: {
+      id: 'bonus_orb',
+      name: 'Prism Orb',
+      shortRule: 'Optional green-gold gem. Clears nearby ink & restores +1 ♥.',
+      visual: 'bonus_orb',
+      accent: '#10B981'
+    }
+  };
+
   const CAMPAIGN_LEVELS = [
     {
       level: 1,
+      chapter: 'CHAPTER I',
       title: 'AWAKENING',
       subtitle: 'Static & breathing ink. Learn the rhythm of open light.',
+      story: 'The canvas awakens in pure silence. A few stray droplets of ink gather — claim the first pockets of light before the screen dims.',
+      tip: 'Only solid black dots hurt you. Tapping empty white space is safe during target waves.',
+      newMechanics: ['target', 'void', 'open_space', 'pulse'],
+      guideMechanics: ['target', 'void', 'open_space', 'pulse', 'bonus_orb'],
       duration: 60,
       quota: 16,
       star2Score: 3400,
@@ -64,8 +177,13 @@
     },
     {
       level: 2,
+      chapter: 'CHAPTER II',
       title: 'SHIFTING VOID',
       subtitle: 'Ink starts drifting. Chain 1→2→3 and catch triple bursts.',
+      story: 'The droplets refuse to stay still. Currents sweep across the paper while numbered light nodes call for order.',
+      tip: 'Scan for 1 first during Chain waves — tapping out of order shaves off 0.18s.',
+      newMechanics: ['drift', 'chain'],
+      guideMechanics: ['drift', 'chain', 'open_space'],
       duration: 120,
       quota: 34,
       star2Score: 9000,
@@ -86,8 +204,13 @@
     },
     {
       level: 3,
+      chapter: 'CHAPTER III',
       title: 'ECLIPSE',
       subtitle: 'Orbit guards circle targets. Hold anchors & ride rapid relays.',
+      story: 'Shadows begin guarding the brightest nodes in slow orbits. Steady your thumb to anchor the light and ride every relay hop.',
+      tip: 'Keep your finger planted smoothly inside Hold Anchors — sliding out lets the ring drain.',
+      newMechanics: ['orbit', 'hold', 'cascade'],
+      guideMechanics: ['orbit', 'hold', 'cascade'],
       duration: 120,
       quota: 36,
       star2Score: 11800,
@@ -109,8 +232,13 @@
     },
     {
       level: 4,
+      chapter: 'CHAPTER IV',
       title: 'PULSE STORM',
       subtitle: 'Fleeing Rush Runners and shrinking Blink nodes test your thumb speed.',
+      story: 'Sparks break free and dart across the void! Chase fleeing Rush Runners and strike Blink targets while they are still wide.',
+      tip: 'Aim slightly ahead of a Rush Runner’s arrow direction to catch it first tap.',
+      newMechanics: ['rush', 'blink'],
+      guideMechanics: ['rush', 'blink', 'cascade'],
       duration: 135,
       quota: 42,
       star2Score: 15200,
@@ -134,8 +262,13 @@
     },
     {
       level: 5,
+      chapter: 'CHAPTER V',
       title: 'BLACKOUT WAVE',
       subtitle: 'Siege rings close in on white beacons. Smash before ink seals shut.',
+      story: 'The void learns to coordinate — forming closing rings around fragile white beacons. Shatter the core to break the siege.',
+      tip: 'Tapping the center beacon of a Siege Ring vaporizes every surrounding siege dot at once.',
+      newMechanics: ['siege'],
+      guideMechanics: ['siege', 'rush', 'blink'],
       duration: 135,
       quota: 44,
       star2Score: 18000,
@@ -159,8 +292,13 @@
     },
     {
       level: 6,
+      chapter: 'CHAPTER VI',
       title: 'PHANTOM SHIFT',
       subtitle: 'Phantom dots flicker out and jump spots. Trust your peripheral vision.',
+      story: 'Halfway through the void, reality blinks. Phantom droplets vanish mid-beat and reappear where your eyes aren’t looking.',
+      tip: 'Save your Whiteout Pulse for crowded Phantom + Siege moments when the screen feels tight.',
+      newMechanics: ['phantom'],
+      guideMechanics: ['phantom', 'siege', 'chain'],
       duration: 150,
       quota: 50,
       star2Score: 22500,
@@ -181,12 +319,17 @@
         { key: 'RUSH', weight: 18 },
         { key: 'SIEGE', weight: 18 }
       ],
-      unlockTag: 'Phantom Blink-Dots'
+      unlockTag: 'Phantom Dots'
     },
     {
       level: 7,
+      chapter: 'CHAPTER VII',
       title: 'GRAVITY WELL',
       subtitle: 'Vortex dots curve around targets. Keep Rush Momentum alive to slice through.',
+      story: 'Deep inside the canvas, gravity bends ink into pulsing spirals. Wait for the outer swing before diving in.',
+      tip: 'Blue-ringed Vortex dots swing in and out rhythmically — strike cleanly as they expand.',
+      newMechanics: ['vortex'],
+      guideMechanics: ['vortex', 'phantom', 'siege'],
       duration: 150,
       quota: 52,
       star2Score: 26800,
@@ -211,8 +354,13 @@
     },
     {
       level: 8,
+      chapter: 'CHAPTER VIII',
       title: 'FRACTURE',
       subtitle: 'Twin Blinks, relentless Splitters, and lightning 5-dot bursts.',
+      story: 'Cracks spider across the light. Twin Blink nodes demand both thumbs moving as one before ink splits across the arena.',
+      tip: 'Use two thumbs simultaneously during 4–5 dot Blitzes and Twin Blinks!',
+      newMechanics: [],
+      guideMechanics: ['blink', 'rush', 'vortex', 'siege'],
       duration: 165,
       quota: 58,
       star2Score: 32800,
@@ -237,8 +385,13 @@
     },
     {
       level: 9,
+      chapter: 'CHAPTER IX',
       title: 'WHITE HOT',
       subtitle: 'Zero hesitation. Fast telegraphs and an all-mechanic pressure medley.',
+      story: 'The threshold burns bright white. Every mechanic strikes back-to-back with razor-thin telegraphs before the final core.',
+      tip: 'Chain quick clears to hit 2.0× Overdrive — your score multiplier & Pulse recharge soar.',
+      newMechanics: [],
+      guideMechanics: ['phantom', 'vortex', 'rush', 'siege'],
       duration: 165,
       quota: 60,
       star2Score: 38500,
@@ -263,8 +416,13 @@
     },
     {
       level: 10,
+      chapter: 'CHAPTER X',
       title: 'THE SINGULARITY',
       subtitle: '6-Phase Boss Finale. Survive every shift to crown yourself Radiant.',
+      story: 'Every shadow converges into one shifting storm. Six brutal phases stand between you and total clarity over the canvas.',
+      tip: 'Every 30 seconds the phase shifts. Grab Prism Orbs to restore hearts & stay calm in Phase VI!',
+      newMechanics: [],
+      guideMechanics: ['siege', 'rush', 'phantom', 'vortex', 'pulse'],
       duration: 180,
       quota: 66,
       star2Score: 46500,
@@ -373,10 +531,9 @@
     { id: 'limitless_50', name: 'Void Walker', desc: 'Reach Wave 50 in Limitless mode.', tier: 'mythic', xp: 750, icon: '◈' }
   ];
 
-  // Ensure exact unique IDs & expose registry
   WS.CONFIG = {
-    APP_VERSION: '2.0.0',
-    BUILD_NUMBER: 200,
+    APP_VERSION: '2.1.0',
+    BUILD_NUMBER: 210,
     GITHUB_REPO: 'mahmoud897/whitespace',
     DB_NAME: 'whitespace_db',
     DB_VERSION: 2,
@@ -384,6 +541,7 @@
     MIRROR_KEY: 'whitespace_db_mirror_v2',
     MAX_CANVAS_DPR: 2,
     DIFFICULTIES,
+    MECHANICS_GUIDE,
     CAMPAIGN_LEVELS,
     LIMITLESS_TIERS,
     RANKS,

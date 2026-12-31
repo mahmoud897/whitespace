@@ -1,13 +1,13 @@
 {
-  "version": "2.0.0",
-  "build": 200,
+  "version": "2.1.0",
+  "build": 210,
   "dbVersion": 2,
-  "releaseDate": "2026-12-30",
+  "releaseDate": "2026-12-31",
   "notes": [
-    "Full-screen mobile-first PWA with Home Screen install & in-place OTA updates",
-    "Persistent IndexedDB database (ranks, XP, stars, achievements, run history, JSON backup)",
-    "10 handcrafted Campaign levels culminating in The Singularity 6-phase Boss Finale",
-    "Infinite smart-escalating Limitless mode with 8 adaptive Threat Tiers",
-    "New Rush Runner & Siege Closing Ring mechanics + spatial audio & adaptive pulse music"
+    "Complete mobile-first UI redesign with 4-tab bottom navigation (PLAY / STORY / RANKS / MORE)",
+    "Fixed Android text scaling & clipping, result screen HUD peek, and button text alignment",
+    "Added 10-Chapter Story Campaign path with animated Pre-Level Briefings & Visual Field Guide",
+    "Transparent itemized XP breakdown, next-star hints, and 'How XP & Stars Work' guide",
+    "Studio-grade Canvas animations: spring targets, hit ghosts, comet trails, living ink & smooth shake"
   ]
 }

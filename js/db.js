@@ -31,6 +31,7 @@
         musicEnabled: true,
         shakeEnabled: true,
         hapticsEnabled: true,
+        showBriefings: true,
         difficulty: 'standard',
         updateUrl: ''
       }

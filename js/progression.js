@@ -1,4 +1,4 @@
-/* WHITESPACE v2.0.0 — XP, Ranks, Stars & Achievement Evaluation */
+/* WHITESPACE v2.1.0 — XP Breakdown, Ranks, 3-Star Mastery & Achievement Evaluation */
 (() => {
   'use strict';
 
@@ -6,7 +6,6 @@
   const CFG = WS.CONFIG;
 
   function xpForPlayerLevel(level) {
-    // Cumulative XP needed to reach a given player level
     const l = Math.max(1, Math.floor(level));
     return Math.round(140 * (l - 1) * (l - 1) + 260 * (l - 1));
   }
@@ -20,13 +19,12 @@
     const currFloor = xpForPlayerLevel(lvl);
     const nextFloor = xpForPlayerLevel(lvl + 1);
     const span = Math.max(1, nextFloor - currFloor);
-    const progress = (xp - currFloor) / span;
     return {
       level: lvl,
       xp,
       currFloor,
       nextFloor,
-      progress: Math.max(0, Math.min(1, progress))
+      progress: Math.max(0, Math.min(1, (xp - currFloor) / span))
     };
   }
 
@@ -75,22 +73,65 @@
     return { stars, grade };
   }
 
-  function computeCampaignXp(levelCfg, result, diffMult = 1.0) {
+  function getNextStarHint(levelCfg, result, stars) {
+    if (stars >= 3) return 'Mastered! Perfect 3/3 Stars earned.';
+    if (stars === 2) {
+      return `For ★★★: Score ${levelCfg.star3Score.toLocaleString()}+ or finish with ${levelCfg.star3MinLives}+ ♥, 88%+ acc & 12s left.`;
+    }
+    if (stars === 1) {
+      return `For ★★: Score ${levelCfg.star2Score.toLocaleString()}+ or finish with 85%+ acc & 10s left.`;
+    }
+    return `Clear all ${levelCfg.quota} waves before time expires to earn ★ and unlock Chapter ${Math.min(10, levelCfg.level + 1)}.`;
+  }
+
+  function computeCampaignXpDetailed(levelCfg, result, diffMult = 1.0) {
     const base = result.cleared ? (200 + levelCfg.level * 95) : (40 + levelCfg.level * 15);
     const waveXp = (result.wavesCleared || 0) * 14;
     const starBonus = (result.stars || 0) * (90 + levelCfg.level * 18);
     const speedBonus = result.cleared ? Math.round((result.timeLeft || 0) * 6) : 0;
     const accBonus = (result.accuracy || 0) >= 92 ? 120 : (result.accuracy || 0) >= 82 ? 50 : 0;
-    const total = Math.round((base + waveXp + starBonus + speedBonus + accBonus) * diffMult);
-    return Math.max(20, total);
+    const rawTotal = base + waveXp + starBonus + speedBonus + accBonus;
+    const total = Math.max(20, Math.round(rawTotal * diffMult));
+
+    const items = [
+      { label: result.cleared ? 'Clear Bonus' : 'Attempt', value: base },
+      { label: `Waves (${result.wavesCleared || 0})`, value: waveXp }
+    ];
+    if (starBonus > 0) items.push({ label: `Stars (${result.stars}★)`, value: starBonus });
+    if (speedBonus > 0) items.push({ label: 'Speed', value: speedBonus });
+    if (accBonus > 0) items.push({ label: 'Accuracy', value: accBonus });
+    if (Math.abs(diffMult - 1) > 0.01) {
+      items.push({ label: `Diff ×${diffMult.toFixed(2)}`, value: total - rawTotal });
+    }
+    return { total, rawTotal, diffMult, items };
   }
 
-  function computeLimitlessXp(result, diffMult = 1.0) {
+  function computeLimitlessXpDetailed(result, diffMult = 1.0) {
     const waveXp = (result.wavesCleared || 0) * 18;
     const tierBonus = (result.tierReached || 1) * 55;
     const comboBonus = Math.min(400, (result.maxCombo || 0) * 8);
     const timeBonus = Math.round((result.timeSec || 0) * 1.2);
-    return Math.max(25, Math.round((waveXp + tierBonus + comboBonus + timeBonus) * diffMult));
+    const rawTotal = waveXp + tierBonus + comboBonus + timeBonus;
+    const total = Math.max(25, Math.round(rawTotal * diffMult));
+
+    const items = [
+      { label: `Waves (${result.wavesCleared || 0})`, value: waveXp },
+      { label: `Tier ${result.tierReached || 1}`, value: tierBonus },
+      { label: `Combo`, value: comboBonus },
+      { label: 'Survival', value: timeBonus }
+    ];
+    if (Math.abs(diffMult - 1) > 0.01) {
+      items.push({ label: `Mult ×${diffMult.toFixed(2)}`, value: total - rawTotal });
+    }
+    return { total, rawTotal, diffMult, items };
+  }
+
+  function computeCampaignXp(levelCfg, result, diffMult = 1.0) {
+    return computeCampaignXpDetailed(levelCfg, result, diffMult).total;
+  }
+
+  function computeLimitlessXp(result, diffMult = 1.0) {
+    return computeLimitlessXpDetailed(result, diffMult).total;
   }
 
   function evaluateAchievements(snapshot, runContext = {}) {
@@ -103,9 +144,7 @@
     Object.values(snapshot.levels).forEach((l) => { totalStars += l.stars || 0; });
 
     const check = (id, cond) => {
-      if (cond && ach[id] && !ach[id].unlocked) {
-        unlockedIds.push(id);
-      }
+      if (cond && ach[id] && !ach[id].unlocked) unlockedIds.push(id);
     };
 
     check('bronze_role', p.totalRuns >= 1 || runContext.finishedRun);
@@ -141,8 +180,11 @@
     getPlayerLevelInfo,
     getRankForXp,
     evaluateCampaignStars,
+    getNextStarHint,
     computeCampaignXp,
+    computeCampaignXpDetailed,
     computeLimitlessXp,
+    computeLimitlessXpDetailed,
     evaluateAchievements
   };
 })();
