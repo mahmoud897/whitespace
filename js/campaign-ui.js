@@ -1,4 +1,4 @@
-/* WHITESPACE v2.2.0 — 4-Tab Mobile Hub, Story Path, Briefings, Daily Trial, Themes & Toasts */
+/* WHITESPACE v2.3.0 — 1-Second-Scan Hub, On-Demand Guide, Story Path & Deferred Toasts */
 (() => {
   'use strict';
 
@@ -146,9 +146,33 @@
 
   function closeModals() {
     closeBriefing();
+    closeGuide();
     pendingResetConfirm = false;
     const resetBtn = document.getElementById('btnResetData');
     if (resetBtn) resetBtn.textContent = 'RESET ALL PROGRESS';
+  }
+
+  /* -----------------------------------------------------------------------
+   * On-Demand Quick Guidance Sheet (?)
+   * ----------------------------------------------------------------------- */
+  function openGuide() {
+    const list = document.getElementById('guideSheetList');
+    if (list && !list.dataset.ready) {
+      list.innerHTML = Object.keys(CFG.MECHANICS_GUIDE).map((id) => renderMechCard(id, false)).join('');
+      list.dataset.ready = '1';
+    }
+    const el = document.getElementById('overlayGuide');
+    if (el) el.classList.remove('hidden');
+  }
+
+  function closeGuide() {
+    const el = document.getElementById('overlayGuide');
+    if (el) el.classList.add('hidden');
+  }
+
+  function isGuideOpen() {
+    const el = document.getElementById('overlayGuide');
+    return Boolean(el && !el.classList.contains('hidden'));
   }
 
   /* -----------------------------------------------------------------------
@@ -172,8 +196,9 @@
 
     const mechHost = document.getElementById('briefMechanics');
     if (mechHost) {
-      const ids = cfg.guideMechanics || [];
-      const newSet = new Set(cfg.newMechanics || []);
+      const newIds = cfg.newMechanics || [];
+      const newSet = new Set(newIds);
+      const ids = (newIds.length > 0 ? newIds : (cfg.guideMechanics || [])).slice(0, 3);
       mechHost.innerHTML = ids.map((id) => renderMechCard(id, newSet.has(id))).join('');
     }
 
@@ -223,7 +248,7 @@
       rankBadge.style.borderColor = rank.current.accent;
     }
     const rankTitle = document.getElementById('hubRankTitle');
-    if (rankTitle) rankTitle.textContent = `${rank.current.title} · Lv.${lvlInfo.level}`;
+    if (rankTitle) rankTitle.textContent = `${rank.current.name} · Lv.${lvlInfo.level}`;
     const xpFill = document.getElementById('hubXpFill');
     if (xpFill) {
       xpFill.style.width = `${(rank.progress * 100).toFixed(1)}%`;
@@ -232,8 +257,8 @@
     const xpLabel = document.getElementById('hubXpLabel');
     if (xpLabel) {
       xpLabel.textContent = rank.next
-        ? `${p.xp.toLocaleString()} / ${rank.next.minXp.toLocaleString()} XP`
-        : `${p.xp.toLocaleString()} XP · MAX`;
+        ? `${rank.xpToNext.toLocaleString()} XP left`
+        : `${p.xp.toLocaleString()} XP`;
     }
 
     const starCount = document.getElementById('hubStarsCount');
@@ -246,54 +271,68 @@
     // Active Story Chapter Hero (NEVER overwrite btnPlayCampaign.textContent — update child spans!)
     const highest = Math.max(1, Math.min(CFG.CAMPAIGN_LEVELS.length, p.highestLevelUnlocked || 1));
     const cfg = CFG.CAMPAIGN_LEVELS[highest - 1];
-    document.getElementById('playChapterTag').textContent = `${cfg.chapter} · ${cfg.title}`;
-    document.getElementById('playChapterStory').textContent = cfg.story;
-    document.getElementById('btnPlayCampaignLabel').textContent = highest > 1 ? `CONTINUE · CHAPTER ${cfg.level}` : 'PLAY CHAPTER 1';
-    document.getElementById('btnPlayCampaignSub').textContent = `${formatMMSS(cfg.duration)} · Quota ${cfg.quota} waves · 3★ target`;
+    const lvlRec = snap.levels[cfg.level] || { stars: 0, bestScore: 0 };
+    document.getElementById('playChapterTag').textContent = `CH ${cfg.level} · ${cfg.title}`;
+    document.getElementById('btnPlayCampaignLabel').textContent = highest > 1 ? `CONTINUE CH ${cfg.level}` : 'PLAY CHAPTER 1';
+    document.getElementById('btnPlayCampaignSub').textContent = `${formatMMSS(cfg.duration)} · ${cfg.quota} waves`;
 
-    const chipHost = document.getElementById('playChapterMeta');
-    if (chipHost) {
-      const newSet = new Set(cfg.newMechanics || []);
-      const chips = (cfg.guideMechanics || []).slice(0, 3).map((id) => {
-        const m = CFG.MECHANICS_GUIDE[id];
-        if (!m) return '';
-        const isN = newSet.has(id);
-        return `<span class="mech-chip ${isN ? 'is-new' : ''}">${isN ? 'NEW · ' : ''}${m.name}</span>`;
-      });
-      chipHost.innerHTML = chips.join('');
+    const goalsHost = document.getElementById('playChapterGoals');
+    if (goalsHost) {
+      const nextStarTarget = lvlRec.stars >= 3
+        ? '<span class="goal-pill done">3★ MASTERED</span>'
+        : lvlRec.stars >= 2
+          ? `<span class="goal-pill accent">3★ ${cfg.star3Score.toLocaleString()}</span>`
+          : lvlRec.stars >= 1
+            ? `<span class="goal-pill accent">2★ ${cfg.star2Score.toLocaleString()}</span>`
+            : `<span class="goal-pill">${cfg.quota} WAVES</span>`;
+      const bestChip = lvlRec.bestScore > 0
+        ? `<span class="goal-pill">BEST ${lvlRec.bestScore.toLocaleString()}</span>`
+        : `<span class="goal-pill">${formatMMSS(cfg.duration)}</span>`;
+      goalsHost.innerHTML = `${nextStarTarget}${bestChip}`;
     }
 
     const limSub = document.getElementById('btnLimitlessSub');
     if (limSub) {
       limSub.textContent = snap.limitless.bestWave > 0
-        ? `Best Wave ${snap.limitless.bestWave} · ${snap.limitless.bestScore.toLocaleString()} pts`
-        : 'No timer · Smart adaptive AI';
+        ? `Best W${snap.limitless.bestWave}`
+        : 'Endless';
     }
 
     const dailyInfo = WS.Progression.getDailySeedInfo();
     const dailyTag = document.getElementById('dailyModifierTag');
-    const dailySub = document.getElementById('btnDailySub');
     const dailyStreak = document.getElementById('dailyStreakPill');
+    const playedDailyToday = p.dailyBestDate === dailyInfo.dateKey;
     if (dailyTag && dailyInfo.modifier) {
-      dailyTag.textContent = `${dailyInfo.dayCode} · ${dailyInfo.modifier.name}`;
-    }
-    if (dailySub && dailyInfo.modifier) {
-      const playedToday = p.dailyBestDate === dailyInfo.dateKey;
-      dailySub.textContent = playedToday
-        ? `Today Best: ${(p.dailyBestScore || 0).toLocaleString()} pts · ${dailyInfo.modifier.badge}`
-        : `${dailyInfo.modifier.shortDesc}`;
+      dailyTag.textContent = playedDailyToday
+        ? `${(p.dailyBestScore || 0).toLocaleString()} pts`
+        : dailyInfo.modifier.badge;
     }
     if (dailyStreak) {
       dailyStreak.textContent = `${p.dailyStreak || 0}d`;
     }
 
+    const diffObj = CFG.DIFFICULTIES[p.settings.difficulty] || CFG.DIFFICULTIES.standard;
+    const diffBtn = document.getElementById('btnCycleDifficulty');
+    if (diffBtn) {
+      diffBtn.textContent = `${diffObj.label.toUpperCase()} · ${diffObj.lives}♥`;
+    }
+
     document.getElementById('statBestScore').textContent = p.bestScore.toLocaleString();
-    document.getElementById('statBestLevel').textContent = `${Math.min(10, highest)}/10`;
     document.getElementById('statBestReaction').textContent = formatMs(p.bestReactionMs);
 
-    document.querySelectorAll('[data-difficulty]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.difficulty === p.settings.difficulty);
-    });
+    const focusHint = document.getElementById('hubFocusHint');
+    if (focusHint) {
+      if (!playedDailyToday) {
+        focusHint.textContent = `Daily Trial ready: +250 bonus XP today (${dailyInfo.modifier ? dailyInfo.modifier.badge : 'SEEDED'})`;
+      } else if (lvlRec.stars < 3 && lvlRec.cleared) {
+        const nextPts = lvlRec.stars < 2 ? cfg.star2Score : cfg.star3Score;
+        focusHint.textContent = `Hit ${nextPts.toLocaleString()} in Ch ${cfg.level} for ${lvlRec.stars + 1}★ XP bonus`;
+      } else if (rank.next) {
+        focusHint.textContent = `${rank.xpToNext.toLocaleString()} XP to ${rank.next.name} — aim for Pure Core (+35%)`;
+      } else {
+        focusHint.textContent = `Push Limitless past Wave ${Math.max(1, snap.limitless.bestWave + 1)}`;
+      }
+    }
 
     const setCheck = (id, val) => {
       const el = document.getElementById(id);
@@ -311,12 +350,6 @@
     setCheck('toggleShakePause', p.settings.shakeEnabled);
     setCheck('toggleHapticsPause', p.settings.hapticsEnabled);
 
-    const onIcon = document.getElementById('iconSoundOn');
-    const offIcon = document.getElementById('iconSoundOff');
-    if (onIcon && offIcon) {
-      onIcon.classList.toggle('hidden', !p.settings.soundEnabled);
-      offIcon.classList.toggle('hidden', p.settings.soundEnabled);
-    }
     document.body.classList.toggle('reduced-motion', !p.settings.shakeEnabled);
 
     if (activeTab === 'story') renderStoryPath();
@@ -342,16 +375,15 @@
           <div class="story-num-node">${locked ? '🔒' : String(cfg.level).padStart(2, '0')}</div>
           <div class="story-body">
             <div class="story-top">
-              <strong>${cfg.chapter} · ${cfg.title}</strong>
+              <strong>CH ${cfg.level} · ${cfg.title}</strong>
               <span class="story-dur">${formatMMSS(cfg.duration)}</span>
             </div>
-            <div class="story-hook">${locked ? 'Clear the previous chapter to unlock.' : cfg.subtitle}</div>
             <div class="story-bottom">
               <div class="story-stars">
-                ${locked ? '' : renderStarsInline(rec.stars, 14)}
-                ${hasNew ? `<span class="new-pill">NEW: ${cfg.newMechanics.length}</span>` : ''}
+                ${locked ? '<span class="story-meta">Locked</span>' : renderStarsInline(rec.stars, 14)}
+                ${hasNew ? `<span class="new-pill">NEW</span>` : ''}
               </div>
-              <span class="story-meta">${rec.bestScore > 0 ? `${rec.bestGrade || ''} · ${rec.bestScore.toLocaleString()}` : `Q:${cfg.quota}`}</span>
+              <span class="story-meta">${rec.bestScore > 0 ? `${rec.bestGrade || ''} · ${rec.bestScore.toLocaleString()}` : `${cfg.quota} waves`}</span>
             </div>
           </div>
         </button>
@@ -371,6 +403,19 @@
     const snap = WS.DB.getSnapshot();
     const p = snap.profile;
     const rank = WS.Progression.getRankForXp(p.xp);
+
+    const focusTitle = document.getElementById('ranksFocusTitle');
+    const focusTip = document.getElementById('ranksFocusTip');
+    if (focusTitle) {
+      focusTitle.textContent = rank.next
+        ? `${rank.xpToNext.toLocaleString()} XP to ${rank.next.name}`
+        : `${rank.current.name} MAX · ${p.xp.toLocaleString()} XP`;
+    }
+    if (focusTip) {
+      focusTip.textContent = rank.next
+        ? 'Fastest: Daily (+250 XP) · 3★ Chapters · Pure Core (+35%)'
+        : 'All ranks mastered! Chase 30/30 Stars & Limitless records.';
+    }
 
     const rail = document.getElementById('ranksRail');
     if (rail) {
@@ -470,10 +515,6 @@
     if (urlInput && document.activeElement !== urlInput) {
       urlInput.value = snap.profile.settings.updateUrl || '';
     }
-    const installBtn = document.getElementById('btnInstallPwa');
-    if (installBtn) installBtn.classList.toggle('hidden', WS.Updater.isNativeAndroid() || !WS.Updater.canInstall());
-    const iosHint = document.getElementById('iosInstallHint');
-    if (iosHint) iosHint.classList.toggle('hidden', WS.Updater.isNativeAndroid() || WS.Updater.isStandalone() || !WS.Updater.isIOS());
 
     const histEl = document.getElementById('historyList');
     if (histEl) {
@@ -525,9 +566,24 @@
       });
     });
 
+    document.getElementById('btnRankStrip').addEventListener('click', () => {
+      WS.Audio.playUiClick();
+      switchTab('ranks');
+    });
+
     document.getElementById('btnQuickStars').addEventListener('click', () => {
       WS.Audio.playUiClick();
       switchTab('ranks');
+    });
+
+    document.getElementById('btnOpenGuide').addEventListener('click', () => {
+      WS.Audio.playUiClick();
+      openGuide();
+    });
+
+    document.getElementById('btnCloseGuide').addEventListener('click', () => {
+      WS.Audio.playUiClick();
+      closeGuide();
     });
 
     document.getElementById('btnOpenBriefingQuick').addEventListener('click', () => {
@@ -566,12 +622,13 @@
       if (WS.Game) WS.Game.startCampaignLevel(briefedLevelNum);
     });
 
-    // Difficulty switch
-    document.querySelectorAll('[data-difficulty]').forEach((btn) => {
-      btn.addEventListener('click', async () => {
-        WS.Audio.playUiClick();
-        await WS.DB.saveProfile({ settings: { difficulty: btn.dataset.difficulty } });
-      });
+    // Difficulty cycle button
+    const diffOrder = ['chill', 'standard', 'insane'];
+    document.getElementById('btnCycleDifficulty').addEventListener('click', async () => {
+      WS.Audio.playUiClick();
+      const cur = WS.DB.getSnapshot().profile.settings.difficulty || 'standard';
+      const next = diffOrder[(diffOrder.indexOf(cur) + 1) % diffOrder.length];
+      await WS.DB.saveProfile({ settings: { difficulty: next } });
     });
 
     // Settings toggles
@@ -606,14 +663,6 @@
     });
     document.getElementById('btnDismissUpdateBanner').addEventListener('click', () => {
       document.getElementById('updateBanner').classList.add('hidden');
-    });
-
-    document.getElementById('btnInstallPwa').addEventListener('click', async () => {
-      WS.Audio.playUiClick();
-      const out = await WS.Updater.promptInstall();
-      const el = document.getElementById('updateStatusText');
-      if (el) el.textContent = out === 'accepted' ? 'Installed to home screen!' : 'Install dismissed.';
-      renderMoreTab();
     });
 
     document.getElementById('btnSaveUpdateUrl').addEventListener('click', async () => {
@@ -731,6 +780,9 @@
     openBriefing,
     closeBriefing,
     isBriefingOpen,
+    openGuide,
+    closeGuide,
+    isGuideOpen,
     queueToast,
     flushToasts,
     renderStarsInline,

@@ -25,9 +25,6 @@
   <canvas id="gameCanvas" aria-label="Whitespace Full-Screen Game Arena"></canvas>
   <div id="vignetteOverlay" class="vignette-overlay" aria-hidden="true"></div>
 
-  <!-- Brief Non-Blocking Phase / Tier Banner -->
-  <div id="phaseBanner" class="phase-banner hidden" aria-live="polite">PHASE II · ORBIT SIEGE</div>
-
   <!-- Tap-to-Dismiss Achievement & Rank Toast Host (Deferred Outside Active Play) -->
   <div id="toastContainer" class="toast-container" aria-live="polite"></div>
 
@@ -40,36 +37,22 @@
     </div>
   </div>
 
-  <!-- Whisper-Thin In-Game HUD (Strictly During Countdown / Playing / Paused) -->
+  <!-- Whisper-Thin Single-Row In-Game HUD (Zero Clutter, Zero Eye-Travel Spam) -->
   <header id="hud" class="hud hidden" aria-live="polite">
     <div class="hud-row-top">
       <div class="hud-group-left">
-        <span id="hudModeBadge" class="hud-chip">CH 1</span>
         <div id="hudLives" class="hud-lives" aria-label="Lives remaining"></div>
-        <span id="hudCombo" class="hud-combo">×1</span>
+        <span id="hudCombo" class="hud-combo hidden">×2</span>
       </div>
 
       <div class="hud-group-center">
         <span id="hudTimer" class="hud-timer">01:00</span>
         <span id="hudQuotaText" class="hud-quota">0/16</span>
-        <span id="hudMomentum" class="hud-momentum">1.0×</span>
       </div>
 
       <div class="hud-group-right">
-        <span id="hudPaceDelta" class="hud-pace-delta hidden"></span>
         <span id="hudScore" class="hud-score">0</span>
-        <button id="btnMuteHud" type="button" class="hud-icon-btn desk-only" aria-label="Toggle Sound" title="Mute (M)">
-          <svg id="iconSoundOn" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
-          </svg>
-          <svg id="iconSoundOff" class="hidden" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
-            <line x1="23" y1="9" x2="17" y2="15"></line>
-            <line x1="17" y1="9" x2="23" y2="15"></line>
-          </svg>
-        </button>
-        <button id="btnPauseHud" type="button" class="hud-icon-btn" aria-label="Pause Game" title="Pause (P)">
+        <button id="btnPauseHud" type="button" class="hud-icon-btn" aria-label="Pause Game">
           <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true">
             <line x1="9" y1="5" x2="9" y2="19"></line>
             <line x1="15" y1="5" x2="15" y2="19"></line>
@@ -81,13 +64,6 @@
     <div class="hud-progress-track" aria-hidden="true">
       <div id="hudLevelProgress" class="hud-progress-fill"></div>
       <div id="hudPbMarker" class="hud-pb-marker hidden"></div>
-    </div>
-
-    <div class="hud-directive-row">
-      <div id="hudPrompt" class="hud-prompt">GET READY</div>
-      <div class="hud-iter-track" aria-hidden="true">
-        <div id="hudIterBar" class="hud-iter-fill"></div>
-      </div>
     </div>
   </header>
 
@@ -111,26 +87,29 @@
     <div class="hub-frame">
       <!-- Scrollable Active Tab Content -->
       <main class="hub-scroll">
-        <!-- TAB 1: PLAY -->
+        <!-- TAB 1: PLAY (1-Second Scan, Score & XP Focus, Zero Scroll) -->
         <div id="tabPlay" class="hub-tab active">
-          <!-- Compact Player Strip -->
+          <!-- Top Player Focus Strip -->
           <div class="player-strip">
-            <span id="hubRankBadge" class="rank-pill">BRONZE</span>
-            <div class="player-strip-meta">
-              <div class="player-strip-top">
-                <strong id="hubRankTitle">Spark Seeker · Lv.1</strong>
-                <span id="hubXpLabel" class="xp-mini-label">0 / 1,000 XP</span>
-              </div>
-              <div class="xp-track"><div id="hubXpFill" class="xp-fill"></div></div>
-            </div>
-            <button id="btnQuickStars" type="button" class="star-chip" title="View Ranks & Stars">
+            <button id="btnRankStrip" type="button" class="rank-strip-btn" aria-label="View Ranks and XP">
+              <span id="hubRankBadge" class="rank-pill">BRONZE</span>
+              <span class="player-strip-meta">
+                <span class="player-strip-top">
+                  <strong id="hubRankTitle">Lv.1</strong>
+                  <span id="hubXpLabel" class="xp-mini-label">0 / 1,000</span>
+                </span>
+                <span class="xp-track"><span id="hubXpFill" class="xp-fill"></span></span>
+              </span>
+            </button>
+            <button id="btnQuickStars" type="button" class="star-chip" aria-label="View Stars">
               <span aria-hidden="true">★</span>
               <span id="hubStarsCount">0/30</span>
             </button>
+            <button id="btnOpenGuide" type="button" class="icon-pill-btn" aria-label="How to play guide">?</button>
           </div>
 
-          <!-- Responsive Brand Header -->
-          <div class="brand-lockup">
+          <!-- Compact Brand Wordmark -->
+          <div class="brand-lockup compact-brand">
             <div class="brand-emblem" aria-hidden="true">
               <span class="emblem-dot d1"></span>
               <span class="emblem-ring"></span>
@@ -139,81 +118,63 @@
             <h1 class="brand-title">
               <span class="bt-white">WHITE</span><span class="bt-space">SPACE</span>
             </h1>
-            <p class="brand-tagline">Claim the light. Outpace the void.</p>
           </div>
 
-          <!-- Active Story Chapter Hero Card -->
+          <!-- Primary Active Chapter Card -->
           <div class="chapter-hero">
             <div class="chapter-hero-top">
-              <span id="playChapterTag" class="chapter-eyebrow">CHAPTER I · AWAKENING</span>
-              <button id="btnOpenBriefingQuick" type="button" class="text-link-btn">GUIDE</button>
+              <span id="playChapterTag" class="chapter-eyebrow">CH 1 · AWAKENING</span>
+              <button id="btnOpenBriefingQuick" type="button" class="text-link-btn">INFO</button>
             </div>
-            <p id="playChapterStory" class="chapter-story-line">The canvas awakens in pure silence. Claim the first pockets of light.</p>
-            <div id="playChapterMeta" class="chapter-chip-row"></div>
+            <div id="playChapterGoals" class="chapter-goals-row"></div>
             <button id="btnPlayCampaign" type="button" class="cta-primary">
               <span id="btnPlayCampaignLabel" class="cta-label">PLAY CHAPTER 1</span>
-              <span id="btnPlayCampaignSub" class="cta-sub">01:00 · Quota 16 waves</span>
+              <span id="btnPlayCampaignSub" class="cta-sub">01:00 · 16 waves</span>
             </button>
           </div>
 
-          <!-- Limitless Mode Card -->
-          <button id="btnPlayLimitless" type="button" class="limitless-card">
-            <div class="limitless-left">
-              <span class="limitless-eyebrow">∞ ENDLESS SURVIVAL</span>
-              <strong>LIMITLESS MODE</strong>
-              <span id="btnLimitlessSub" class="limitless-sub">No timer · Smart adaptive AI</span>
-            </div>
-            <span class="limitless-arrow" aria-hidden="true">›</span>
-          </button>
+          <!-- Compact 2-Column Secondary Modes -->
+          <div class="mode-tiles-row">
+            <button id="btnPlayLimitless" type="button" class="mode-tile limitless-tile">
+              <span class="mode-tile-eyebrow emerald-txt">∞ ENDLESS</span>
+              <strong>LIMITLESS</strong>
+              <span id="btnLimitlessSub" class="mode-tile-sub">Smart AI</span>
+            </button>
 
-          <!-- Daily Seeded Trial Card -->
-          <button id="btnPlayDaily" type="button" class="daily-card">
-            <div class="daily-left">
-              <span class="daily-eyebrow">◈ DAILY SEEDED TRIAL</span>
-              <strong id="dailyModifierTag">TODAY · TRIAL</strong>
-              <span id="btnDailySub" class="daily-sub">90s · 28 waves · +250 first clear XP</span>
-            </div>
-            <span id="dailyStreakPill" class="daily-streak-pill">0d</span>
-          </button>
+            <button id="btnPlayDaily" type="button" class="mode-tile daily-tile">
+              <span class="mode-tile-head">
+                <span class="mode-tile-eyebrow cobalt-txt">◈ DAILY</span>
+                <span id="dailyStreakPill" class="daily-streak-pill">0d</span>
+              </span>
+              <strong id="dailyModifierTag">2× PURE</strong>
+              <span class="mode-tile-sub">+250 XP Today</span>
+            </button>
+          </div>
 
-          <!-- Difficulty Segmented Switch -->
-          <div class="diff-block">
-            <div class="segmented-control" role="group" aria-label="Difficulty">
-              <button type="button" class="seg-btn" data-difficulty="chill">Chill · 5♥</button>
-              <button type="button" class="seg-btn active" data-difficulty="standard">Standard · 3♥</button>
-              <button type="button" class="seg-btn" data-difficulty="insane">Insane · 2♥</button>
+          <!-- Single-Line Difficulty + Personal Best Strip -->
+          <div class="quick-bar">
+            <button id="btnCycleDifficulty" type="button" class="diff-cycle-btn" aria-label="Change difficulty">STANDARD · 3♥</button>
+            <div class="best-inline">
+              <span>BEST</span>
+              <strong id="statBestScore">0</strong>
+              <span class="best-dot" aria-hidden="true">·</span>
+              <strong id="statBestReaction">—</strong>
             </div>
           </div>
 
-          <!-- Compact Personal Bests -->
-          <div class="bests-strip">
-            <div class="best-cell">
-              <span class="best-k">BEST SCORE</span>
-              <strong id="statBestScore" class="best-v">0</strong>
-            </div>
-            <div class="best-sep" aria-hidden="true"></div>
-            <div class="best-cell">
-              <span class="best-k">CHAPTER</span>
-              <strong id="statBestLevel" class="best-v">1/10</strong>
-            </div>
-            <div class="best-sep" aria-hidden="true"></div>
-            <div class="best-cell">
-              <span class="best-k">FASTEST</span>
-              <strong id="statBestReaction" class="best-v">—</strong>
-            </div>
-          </div>
+          <!-- Actionable 1-Line XP / Score Focus Hint -->
+          <div id="hubFocusHint" class="focus-hint-pill">Clear Ch 1 for +340 XP &amp; unlock Ch 2</div>
         </div>
 
         <!-- TAB 2: STORY (10-Chapter Guided Path) -->
         <div id="tabStory" class="hub-tab">
           <div class="tab-header">
             <div>
-              <span class="eyebrow">10-CHAPTER CAMPAIGN</span>
-              <h2 class="tab-title">Story Journey</h2>
+              <span class="eyebrow">CAMPAIGN</span>
+              <h2 class="tab-title">Story Path</h2>
             </div>
             <span id="campaignTotalStars" class="star-total-pill">0 / 30 ★</span>
           </div>
-          <p class="tab-intro">Tap any unlocked chapter to read its story &amp; animated mechanic guide before diving in.</p>
           <div id="campaignGrid" class="story-path"></div>
         </div>
 
@@ -222,75 +183,81 @@
           <div class="tab-header">
             <div>
               <span class="eyebrow">PROGRESSION</span>
-              <h2 class="tab-title">Ranks &amp; Rewards</h2>
+              <h2 class="tab-title">Ranks &amp; XP</h2>
             </div>
-            <span id="hubAchCount" class="rank-count-pill">0/20</span>
+            <span id="hubAchCount" class="rank-count-pill">0/24</span>
+          </div>
+
+          <div id="ranksFocusCard" class="ranks-focus-card">
+            <strong id="ranksFocusTitle">1,000 XP to SILVER</strong>
+            <span id="ranksFocusTip">Tip: Daily Trial + 3★ Chapters earn fastest XP</span>
           </div>
 
           <div id="ranksRail" class="ranks-rail"></div>
 
-          <!-- Transparent How XP & Stars Work Guide -->
-          <div class="info-card">
-            <h3 class="info-card-title">How XP &amp; Stars Are Calculated</h3>
-            <div class="xp-formula-grid">
-              <div class="formula-row"><strong>Clear Bonus</strong><span>200 + 95 × Chapter</span></div>
-              <div class="formula-row"><strong>Per Wave Cleared</strong><span>+14 XP (Campaign) / +18 (∞)</span></div>
-              <div class="formula-row"><strong>Stars Bonus</strong><span>+(90 + 18 × Ch.) per ★</span></div>
-              <div class="formula-row"><strong>Speed Remaining</strong><span>+6 XP per second spared</span></div>
-              <div class="formula-row"><strong>Accuracy Bonus</strong><span>+50 XP (82%+) · +120 (92%+)</span></div>
-              <div class="formula-row"><strong>Achievements</strong><span>+100 to +1,200 XP one-time</span></div>
+          <details class="collapse-card">
+            <summary>How XP &amp; Stars Work</summary>
+            <div class="collapse-body">
+              <div class="xp-formula-grid">
+                <div class="formula-row"><strong>Clear Bonus</strong><span>200 + 95 × Chapter</span></div>
+                <div class="formula-row"><strong>Per Wave</strong><span>+14 (Ch) / +18 (∞) / +16 (Daily)</span></div>
+                <div class="formula-row"><strong>Stars Bonus</strong><span>+(90 + 18 × Ch.) per ★</span></div>
+                <div class="formula-row"><strong>Pure &amp; Graze</strong><span>+4 / +3 XP each (cap +180)</span></div>
+                <div class="formula-row"><strong>Speed &amp; Acc</strong><span>+6/s · +50 (82%+) · +120 (92%+)</span></div>
+                <div class="formula-row"><strong>First Daily</strong><span>+250 XP once per day</span></div>
+              </div>
+              <div class="star-rule-strip">
+                <span><strong>★</strong> Clear quota</span>
+                <span><strong>★★</strong> Target score OR 85%+ acc &amp; 10s left</span>
+                <span><strong>★★★</strong> Top score OR keep ♥, 88%+ acc &amp; 12s left</span>
+              </div>
             </div>
-            <div class="star-rule-strip">
-              <span><strong>★</strong> Clear quota</span>
-              <span><strong>★★</strong> Beat target score OR 85%+ acc &amp; 10s left</span>
-              <span><strong>★★★</strong> Top score OR keep hearts, 88%+ acc &amp; 12s left</span>
-            </div>
-          </div>
+          </details>
 
-          <div id="achSummary" class="section-subhead">0 / 20 UNLOCKED · 0 XP</div>
+          <div id="achSummary" class="section-subhead">0 / 24 UNLOCKED · 0 XP</div>
           <div id="achievementsList" class="ach-grid"></div>
         </div>
 
-        <!-- TAB 4: MORE (Controls, Visual Guide, Updates & DB) -->
+        <!-- TAB 4: MORE (Controls Visible, Everything Else On-Demand) -->
         <div id="tabMore" class="hub-tab">
           <div class="tab-header">
             <div>
-              <span class="eyebrow">GUIDE &amp; SYSTEM</span>
-              <h2 class="tab-title">More &amp; Settings</h2>
+              <span class="eyebrow">SETTINGS</span>
+              <h2 class="tab-title">More</h2>
             </div>
-            <span id="hubVersionTag" class="version-pill">v2.2.0</span>
+            <span id="hubVersionTag" class="version-pill">v2.3.0</span>
           </div>
 
           <!-- Controls & Audio -->
           <div class="info-card">
-            <h3 class="info-card-title">Gameplay &amp; Audio</h3>
+            <h3 class="info-card-title">Play &amp; Feel</h3>
             <div class="settings-list">
               <label class="setting-row">
-                <span>Sound Effects (SFX)</span>
+                <span>Sound Effects</span>
                 <span class="switch"><input type="checkbox" id="toggleSound" checked><span class="switch-track"></span></span>
               </label>
               <label class="setting-row">
-                <span>Adaptive Pulse Music</span>
+                <span>Pulse Music</span>
                 <span class="switch"><input type="checkbox" id="toggleMusic" checked><span class="switch-track"></span></span>
               </label>
               <label class="setting-row">
-                <span>Screen Shake &amp; Motion</span>
+                <span>Screen Shake</span>
                 <span class="switch"><input type="checkbox" id="toggleShake" checked><span class="switch-track"></span></span>
               </label>
               <label class="setting-row">
-                <span>Haptic Vibration</span>
+                <span>Vibration</span>
                 <span class="switch"><input type="checkbox" id="toggleHaptics" checked><span class="switch-track"></span></span>
               </label>
               <label class="setting-row">
-                <span>Show Briefing Before Levels</span>
+                <span>Level Briefings</span>
                 <span class="switch"><input type="checkbox" id="toggleBriefings" checked><span class="switch-track"></span></span>
               </label>
               <label class="setting-row">
-                <span>Colorblind-Safe Palette</span>
+                <span>Colorblind Palette</span>
                 <span class="switch"><input type="checkbox" id="toggleColorblind"><span class="switch-track"></span></span>
               </label>
               <label class="setting-row">
-                <span>Left-Handed Pulse Button</span>
+                <span>Left-Handed Pulse</span>
                 <span class="switch"><input type="checkbox" id="toggleLeftHanded"><span class="switch-track"></span></span>
               </label>
             </div>
@@ -298,45 +265,48 @@
             <div id="themePicker" class="theme-grid"></div>
           </div>
 
-          <!-- Interactive Visual Field Guide -->
-          <div class="info-card">
-            <h3 class="info-card-title">Visual Field Guide</h3>
-            <p class="info-card-sub">Every target, void dot &amp; mechanic explained visually.</p>
-            <div id="fieldGuideList" class="mech-list"></div>
-          </div>
+          <!-- Collapsible Visual Field Guide -->
+          <details id="detailsFieldGuide" class="collapse-card">
+            <summary>Visual Field Guide (18 Mechanics)</summary>
+            <div class="collapse-body">
+              <div id="fieldGuideList" class="mech-list"></div>
+            </div>
+          </details>
 
-          <!-- Phone Updates -->
-          <div class="info-card">
-            <h3 class="info-card-title">Phone App &amp; Updates</h3>
-            <p id="updateVersionInfo" class="sys-meta">Installed: v2.2.0</p>
-            <p id="iosInstallHint" class="sys-hint hidden">On iPhone/iPad Safari: tap <strong>Share → Add to Home Screen</strong>.</p>
-            <button id="btnInstallPwa" type="button" class="primary-btn small-btn hidden">INSTALL ON PHONE</button>
-            <label class="field-label" for="inputUpdateUrl">GitHub Repo / Pages URL (optional override)</label>
-            <div class="inline-field">
-              <input id="inputUpdateUrl" type="text" placeholder="mahmoud897/whitespace" autocomplete="off">
-              <button id="btnSaveUpdateUrl" type="button" class="secondary-btn small-inline">SAVE</button>
+          <!-- Collapsible Android APK Updates -->
+          <details class="collapse-card">
+            <summary>App Updates</summary>
+            <div class="collapse-body">
+              <p id="updateVersionInfo" class="sys-meta">Installed: v2.3.0</p>
+              <label class="field-label" for="inputUpdateUrl">GitHub Repo (optional override)</label>
+              <div class="inline-field">
+                <input id="inputUpdateUrl" type="text" placeholder="mahmoud897/whitespace" autocomplete="off">
+                <button id="btnSaveUpdateUrl" type="button" class="secondary-btn small-inline">SAVE</button>
+              </div>
+              <div class="btn-row">
+                <button id="btnCheckUpdates" type="button" class="secondary-btn small-btn">CHECK UPDATES</button>
+                <button id="btnApplyUpdateModal" type="button" class="primary-btn small-btn hidden">INSTALL</button>
+              </div>
+              <p id="updateStatusText" class="sys-status">Updates keep 100% of your progress.</p>
             </div>
-            <div class="btn-row">
-              <button id="btnCheckUpdates" type="button" class="secondary-btn small-btn">CHECK UPDATES</button>
-              <button id="btnApplyUpdateModal" type="button" class="primary-btn small-btn hidden">INSTALL UPDATE</button>
-            </div>
-            <p id="updateStatusText" class="sys-status">Updates keep 100% of your chapters, stars, XP &amp; achievements.</p>
-          </div>
+          </details>
 
-          <!-- Persistent Database & Backup -->
-          <div class="info-card">
-            <h3 class="info-card-title">Save Database &amp; History</h3>
-            <p id="dbEngineStatus" class="sys-meta">IndexedDB + Mirror</p>
-            <p id="dbStatsSummary" class="sys-meta muted-meta">Runs: 0</p>
-            <div class="btn-row">
-              <button id="btnExportSave" type="button" class="secondary-btn small-btn">EXPORT BACKUP</button>
-              <button id="btnImportSave" type="button" class="secondary-btn small-btn">IMPORT BACKUP</button>
-              <input id="inputImportSave" type="file" accept="application/json,.json" class="hidden">
+          <!-- Collapsible Save Backup & History -->
+          <details class="collapse-card">
+            <summary>Save Backup &amp; History</summary>
+            <div class="collapse-body">
+              <p id="dbEngineStatus" class="sys-meta">IndexedDB + Mirror</p>
+              <p id="dbStatsSummary" class="sys-meta muted-meta">Runs: 0</p>
+              <div class="btn-row">
+                <button id="btnExportSave" type="button" class="secondary-btn small-btn">EXPORT</button>
+                <button id="btnImportSave" type="button" class="secondary-btn small-btn">IMPORT</button>
+                <input id="inputImportSave" type="file" accept="application/json,.json" class="hidden">
+              </div>
+              <p id="dataActionStatus" class="sys-status"></p>
+              <div id="historyList" class="history-list"></div>
+              <button id="btnResetData" type="button" class="danger-ghost-btn">RESET ALL PROGRESS</button>
             </div>
-            <p id="dataActionStatus" class="sys-status"></p>
-            <div id="historyList" class="history-list"></div>
-            <button id="btnResetData" type="button" class="danger-ghost-btn">RESET ALL PROGRESS</button>
-          </div>
+          </details>
         </div>
       </main>
 
@@ -369,6 +339,42 @@
           <span>More</span>
         </button>
       </nav>
+    </div>
+  </section>
+
+  <!-- On-Demand Quick Guidance Sheet -->
+  <section id="overlayGuide" class="overlay hidden" aria-label="Quick Guide">
+    <div class="sheet-card">
+      <div class="sheet-scroll">
+        <div class="sheet-top-row">
+          <span class="eyebrow cobalt">HOW TO PLAY</span>
+          <button id="btnCloseGuide" type="button" class="close-x" aria-label="Close guide">×</button>
+        </div>
+        <h2 class="sheet-title">2-Second Rules</h2>
+
+        <div class="guide-rules-row">
+          <div class="guide-rule-tile good">
+            <span class="gr-dot white-dot"></span>
+            <strong>TAP WHITE</strong>
+            <span>Clear every wave before the ring drains.</span>
+          </div>
+          <div class="guide-rule-tile bad">
+            <span class="gr-dot black-dot"></span>
+            <strong>AVOID BLACK</strong>
+            <span>Touching solid black dots costs −1 ♥.</span>
+          </div>
+        </div>
+
+        <h3 class="mini-section-head">FASTEST SCORE &amp; XP BOOSTS</h3>
+        <div class="guide-xp-chips">
+          <span class="xp-chip">◉ Pure Core: +35%</span>
+          <span class="xp-chip">↯ Void Graze: +Pulse</span>
+          <span class="xp-chip">◈ Daily: +250 XP</span>
+        </div>
+
+        <h3 class="mini-section-head">ALL MECHANICS</h3>
+        <div id="guideSheetList" class="mech-list"></div>
+      </div>
     </div>
   </section>
 
@@ -465,18 +471,26 @@
           </div>
           <div class="xp-track"><div id="lcXpFill" class="xp-fill"></div></div>
           <span id="lcXpNumbers" class="xp-numbers">0 / 1,000 XP</span>
-          <div id="lcXpBreakdown" class="xp-breakdown"></div>
         </div>
 
         <div class="stats-grid-3">
           <div class="stat-cell"><span>SCORE</span><strong id="lcScore">0</strong></div>
           <div class="stat-cell"><span>ACCURACY</span><strong id="lcAccuracy">100%</strong></div>
-          <div class="stat-cell"><span>TIME LEFT</span><strong id="lcTimeLeft">00:00</strong></div>
-          <div class="stat-cell"><span>MAX COMBO</span><strong id="lcCombo">×1</strong></div>
-          <div class="stat-cell"><span>AVG TAP</span><strong id="lcReaction">—</strong></div>
           <div class="stat-cell"><span>WAVES</span><strong id="lcCleared">0</strong></div>
         </div>
-        <div id="lcStyleStats" class="style-strip"></div>
+
+        <details class="collapse-inline">
+          <summary>Run Details &amp; XP Breakdown</summary>
+          <div class="collapse-inline-body">
+            <div class="stats-grid-3">
+              <div class="stat-cell"><span>TIME LEFT</span><strong id="lcTimeLeft">00:00</strong></div>
+              <div class="stat-cell"><span>MAX COMBO</span><strong id="lcCombo">×1</strong></div>
+              <div class="stat-cell"><span>AVG TAP</span><strong id="lcReaction">—</strong></div>
+            </div>
+            <div id="lcStyleStats" class="style-strip"></div>
+            <div id="lcXpBreakdown" class="xp-breakdown"></div>
+          </div>
+        </details>
       </div>
 
       <div class="sheet-footer">
@@ -499,6 +513,7 @@
         </div>
         <h2 id="goTitle" class="sheet-title">GAME OVER</h2>
         <p id="goSubtitle" class="modal-subtitle">Every black dot leaves a pocket of light.</p>
+        <p id="goImproveTip" class="star-tip"></p>
 
         <div class="xp-card">
           <div class="xp-card-head">
@@ -507,18 +522,26 @@
           </div>
           <div class="xp-track"><div id="goXpFill" class="xp-fill"></div></div>
           <span id="goXpNumbers" class="xp-numbers">0 / 1,000 XP</span>
-          <div id="goXpBreakdown" class="xp-breakdown"></div>
         </div>
 
         <div class="stats-grid-3">
           <div class="stat-cell"><span>SCORE</span><strong id="goScore">0</strong></div>
           <div class="stat-cell"><span id="goPrimaryLabel">CHAPTER</span><strong id="goLevel">1</strong></div>
           <div class="stat-cell"><span>WAVES</span><strong id="goCleared">0</strong></div>
-          <div class="stat-cell"><span>ACCURACY</span><strong id="goAccuracy">0%</strong></div>
-          <div class="stat-cell"><span>MAX COMBO</span><strong id="goCombo">×1</strong></div>
-          <div class="stat-cell"><span id="goFastestLabel">FASTEST</span><strong id="goFastest">—</strong></div>
         </div>
-        <div id="goStyleStats" class="style-strip"></div>
+
+        <details class="collapse-inline">
+          <summary>Run Details &amp; XP Breakdown</summary>
+          <div class="collapse-inline-body">
+            <div class="stats-grid-3">
+              <div class="stat-cell"><span>ACCURACY</span><strong id="goAccuracy">0%</strong></div>
+              <div class="stat-cell"><span>MAX COMBO</span><strong id="goCombo">×1</strong></div>
+              <div class="stat-cell"><span id="goFastestLabel">FASTEST</span><strong id="goFastest">—</strong></div>
+            </div>
+            <div id="goStyleStats" class="style-strip"></div>
+            <div id="goXpBreakdown" class="xp-breakdown"></div>
+          </div>
+        </details>
       </div>
 
       <div class="sheet-footer">

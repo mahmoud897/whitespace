@@ -1,4 +1,4 @@
-/* WHITESPACE v2.2.0 — Central Configuration, Story Chapters, Themes & Mechanics Registry */
+/* WHITESPACE v2.3.0 — Central Configuration, Story Chapters, Wave Callouts, Themes & Mechanics */
 (() => {
   'use strict';
 
@@ -768,9 +768,22 @@
     { id: 'daily_ritual', name: 'Daily Ritual', desc: 'Finish a Daily Seeded Trial.', tier: 'bronze', xp: 220, icon: '◈' }
   ];
 
+  const WAVE_CALLOUTS = {
+    SINGLE: { verb: 'TAP TARGET', sub: 'Aim center for PURE +35%' },
+    MULTI: { verb: 'TAP {n} TARGETS', sub: 'Clear every white ring' },
+    OPEN_SPACE: { verb: 'TAP {n} EMPTY SPOTS', sub: 'Clear white space away from ink' },
+    CHAIN: { verb: 'TAP 1 → {n}', sub: 'Follow the numbers in order' },
+    HOLD: { verb: 'PRESS & HOLD', sub: 'Keep finger inside until ring fills' },
+    CASCADE: { verb: 'FOLLOW {n} HOPS', sub: 'Each tap spawns the next ring' },
+    BLINK: { verb: 'HIT FAST · SHRINKS', sub: 'Strike early for bigger points' },
+    RUSH: { verb: 'CATCH RUNNER', sub: 'Tap the fleeing golden spark' },
+    SIEGE: { verb: 'SMASH CENTER', sub: 'Shatters the closing ink ring' },
+    SLICE: { verb: 'SWIPE THE LINE', sub: 'Drag across all nodes in 1 stroke' }
+  };
+
   WS.CONFIG = {
-    APP_VERSION: '2.2.0',
-    BUILD_NUMBER: 220,
+    APP_VERSION: '2.3.0',
+    BUILD_NUMBER: 230,
     GITHUB_REPO: 'mahmoud897/whitespace',
     DB_NAME: 'whitespace_db',
     DB_VERSION: 2,
@@ -778,6 +791,7 @@
     MIRROR_KEY: 'whitespace_db_mirror_v2',
     MAX_CANVAS_DPR: 2,
     DIFFICULTIES,
+    WAVE_CALLOUTS,
     THEMES,
     COLORBLIND_OVERRIDES,
     DAILY_MODIFIERS,

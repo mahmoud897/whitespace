@@ -1,13 +1,13 @@
 {
-  "version": "2.2.0",
-  "build": 220,
+  "version": "2.3.0",
+  "build": 230,
   "dbVersion": 2,
-  "releaseDate": "2026-12-31",
+  "releaseDate": "2027-01-01",
   "notes": [
-    "New 10th wave mode: Light Slice calligraphic ribbon cut with 120Hz coalesced touch sampling",
-    "Pure Core bullseye precision (+35% score/Pulse), Void Graze near-miss arcs & 95ms input buffering + coyote grace",
-    "Daily Seeded Trial with deterministic modifiers, streak tracking & +250 first-clear XP",
-    "Personal Best Pace Ghost markers, mid-run split deltas, filtered audio bus & beat-synced canvas grid",
-    "4 editorial themes (Paper, Obsidian dark mode, Parchment, Blueprint), Colorblind-Safe palette & Left-Handed Pulse"
+    "1-second-scan mobile UI: zero-scroll Play hub focused on Score & XP with progressive disclosure",
+    "On-demand Guidance sheet (?) and collapsible details drawers on Ranks, More & Result sheets",
+    "Whisper-thin single-row HUD with zero top-screen banner spam",
+    "Conscious wave-by-wave interstitials: clear stamp + centered action-verb card + target pre-aim rings",
+    "Diegetic center counters on Open Space & multi-target waves, plus fair paused timer during wave intros"
   ]
 }

@@ -430,6 +430,15 @@
     playUiClick() {
       this.tone('sine', 540, 620, 0.045, 0.05);
     }
+
+    playWaveIntro(isShift = false) {
+      if (isShift) {
+        this.tone('triangle', 392.0, 587.33, 0.16, 0.065, 0);
+        this.tone('sine', 783.99, 783.99, 0.18, 0.05, 0.05);
+      } else {
+        this.tone('sine', 440, 587.33, 0.09, 0.042, 0);
+      }
+    }
   }
 
   WS.Audio = new AudioEngine();

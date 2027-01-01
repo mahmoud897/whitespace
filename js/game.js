@@ -124,24 +124,17 @@
 
   const dom = {
     vignetteOverlay: document.getElementById('vignetteOverlay'),
-    phaseBanner: document.getElementById('phaseBanner'),
     hud: document.getElementById('hud'),
-    hudModeBadge: document.getElementById('hudModeBadge'),
     hudLives: document.getElementById('hudLives'),
     hudCombo: document.getElementById('hudCombo'),
     hudTimer: document.getElementById('hudTimer'),
     hudQuotaText: document.getElementById('hudQuotaText'),
-    hudMomentum: document.getElementById('hudMomentum'),
     hudLevelProgress: document.getElementById('hudLevelProgress'),
     hudPbMarker: document.getElementById('hudPbMarker'),
-    hudPaceDelta: document.getElementById('hudPaceDelta'),
-    hudPrompt: document.getElementById('hudPrompt'),
-    hudIterBar: document.getElementById('hudIterBar'),
     hudScore: document.getElementById('hudScore'),
     btnPulse: document.getElementById('btnPulse'),
     pulseFill: document.getElementById('pulseFill'),
     pulsePct: document.getElementById('pulsePct'),
-    btnMuteHud: document.getElementById('btnMuteHud'),
     btnPauseHud: document.getElementById('btnPauseHud'),
 
     overlayCountdown: document.getElementById('overlayCountdown'),
@@ -181,6 +174,7 @@
     goNewBest: document.getElementById('goNewBest'),
     goTitle: document.getElementById('goTitle'),
     goSubtitle: document.getElementById('goSubtitle'),
+    goImproveTip: document.getElementById('goImproveTip'),
     goXpGain: document.getElementById('goXpGain'),
     goRankStatus: document.getElementById('goRankStatus'),
     goXpFill: document.getElementById('goXpFill'),
@@ -247,7 +241,14 @@
   let lastTickSecond = -1;
   let lastIterMode = '';
   let secondLastIterMode = '';
-  let iterBreather = 0;
+  let prevWaveMode = '';
+  let wavePhase = 'IDLE'; // 'IDLE' | 'CLEAR_STAMP' | 'INTRO' | 'ACTIVE'
+  let waveTrans = null;
+  let pendingWave = null;
+  let pendingPhaseHeader = '';
+  let seenModesInRun = new Set();
+  let centerNotice = null;
+  let chainWrongArrow = null;
   let timeSinceBonus = 0;
   let countdownStep = 3;
   let countdownTimer = 0;
@@ -255,7 +256,6 @@
   let shakeAmp = 0;
   let shakePhase = 0;
   let vignetteTimeout = null;
-  let bannerTimeout = null;
 
   // Input Buffering, Coyote Grace & PB Pace Tracking
   let bufferedTap = null;
@@ -340,7 +340,7 @@
   }
 
   function getPlayBounds() {
-    const topHud = viewW <= 720 ? 94 : 84;
+    const topHud = 64;
     const bottomSafe = viewW <= 720 ? 86 : 36;
     return { left: 26, right: viewW - 26, top: topHud, bottom: viewH - bottomSafe };
   }
@@ -373,18 +373,13 @@
     }
   }
 
-  function showPhaseBanner(text) {
-    if (!dom.phaseBanner) return;
-    if (bannerTimeout) clearTimeout(bannerTimeout);
-    dom.phaseBanner.textContent = text;
-    dom.phaseBanner.classList.remove('hidden');
-    dom.phaseBanner.style.animation = 'none';
-    void dom.phaseBanner.offsetWidth;
-    dom.phaseBanner.style.animation = '';
-    bannerTimeout = setTimeout(() => {
-      dom.phaseBanner.classList.add('hidden');
-      bannerTimeout = null;
-    }, 1750);
+  function queueCenterNote(text, accent) {
+    centerNotice = {
+      text,
+      color: accent || getPalette().amber,
+      age: 0,
+      life: 1.15
+    };
   }
 
   function flashVignette(kind, ms = 420) {
@@ -429,6 +424,7 @@
   }
 
   function bumpComboUI() {
+    dom.hudCombo.classList.toggle('hidden', combo < 3);
     dom.hudCombo.textContent = `×${getComboMultiplier()}`;
     dom.hudCombo.classList.toggle('warm', combo >= 5 && combo < 12);
     dom.hudCombo.classList.toggle('fever', combo >= 12);
@@ -444,9 +440,7 @@
   }
 
   function updateHUD() {
-    const pal = getPalette();
-    if (runMode === 'campaign') {
-      dom.hudModeBadge.textContent = `CH ${activeLevelCfg.level}`;
+    if (runMode === 'campaign' || runMode === 'daily') {
       dom.hudTimer.textContent = suddenDeath ? 'SPRINT' : formatMMSS(timeRemaining);
       dom.hudTimer.classList.toggle('urgent', suddenDeath || (timeRemaining <= 10 && gameState === 'PLAYING'));
       dom.hudQuotaText.textContent = `${wavesCleared}/${activeLevelCfg.quota}`;
@@ -461,22 +455,8 @@
           dom.hudPbMarker.style.left = `${timePct.toFixed(1)}%`;
         }
       }
-    } else if (runMode === 'daily') {
-      dom.hudModeBadge.textContent = '◈ DAILY';
-      dom.hudTimer.textContent = suddenDeath ? 'SPRINT' : formatMMSS(timeRemaining);
-      dom.hudTimer.classList.toggle('urgent', suddenDeath || (timeRemaining <= 10 && gameState === 'PLAYING'));
-      dom.hudQuotaText.textContent = `${wavesCleared}/${activeLevelCfg.quota}`;
-      const qp = clamp(wavesCleared / activeLevelCfg.quota, 0, 1);
-      dom.hudLevelProgress.style.width = `${(qp * 100).toFixed(1)}%`;
-      dom.hudLevelProgress.classList.toggle('near-end', qp >= 0.80);
-      if (dom.hudPbMarker) {
-        dom.hudPbMarker.classList.remove('hidden');
-        const timePct = clamp(timeElapsed / Math.max(1, activeLevelCfg.duration), 0, 1) * 100;
-        dom.hudPbMarker.style.left = `${timePct.toFixed(1)}%`;
-      }
     } else {
       const tier = getCurrentLimitlessTier();
-      dom.hudModeBadge.textContent = `∞ T${tier.tier}`;
       dom.hudTimer.textContent = formatMMSSUp(timeElapsed);
       dom.hudTimer.classList.remove('urgent');
       dom.hudQuotaText.textContent = `W${wavesCleared}`;
@@ -495,12 +475,6 @@
       }
     }
 
-    if (dom.hudPaceDelta && paceDeltaTimer <= 0) {
-      dom.hudPaceDelta.classList.add('hidden');
-    }
-
-    dom.hudMomentum.textContent = `${rushMomentum.toFixed(1)}×`;
-    dom.hudMomentum.classList.toggle('overdrive', rushMomentum >= 1.85);
     dom.hudScore.textContent = Math.floor(score).toLocaleString();
 
     const pct = clamp(pulseCharge, 0, 100);
@@ -509,27 +483,6 @@
     const ready = pct >= 100;
     dom.btnPulse.classList.toggle('ready', ready);
     dom.btnPulse.disabled = !ready || gameState !== 'PLAYING';
-
-    if (iteration) {
-      dom.hudPrompt.textContent = iteration.promptText;
-      const ratio = clamp(iteration.timer / iteration.duration, 0, 1);
-      dom.hudIterBar.style.transform = `scaleX(${ratio.toFixed(4)})`;
-      dom.hudPrompt.classList.toggle('mode-open', iteration.mode === 'OPEN_SPACE');
-      dom.hudPrompt.classList.toggle('mode-rush', iteration.mode === 'RUSH' || iteration.mode === 'SIEGE');
-      dom.hudPrompt.classList.toggle(
-        'mode-special',
-        iteration.mode === 'CHAIN' || iteration.mode === 'HOLD' || iteration.mode === 'CASCADE' || iteration.mode === 'BLINK' || iteration.mode === 'SLICE'
-      );
-      dom.hudPrompt.classList.toggle('urgent', ratio < 0.28);
-      dom.hudIterBar.style.backgroundColor = iteration.mode === 'OPEN_SPACE'
-        ? pal.emerald
-        : getArcColor(ratio, iteration.mode === 'RUSH');
-    } else {
-      dom.hudPrompt.textContent = gameState === 'COUNTDOWN' ? 'GET READY' : 'NEXT…';
-      dom.hudPrompt.classList.remove('mode-open', 'mode-special', 'mode-rush', 'urgent');
-      dom.hudIterBar.style.transform = 'scaleX(1)';
-      dom.hudIterBar.style.backgroundColor = pal.grid;
-    }
   }
 
   /* -----------------------------------------------------------------------
@@ -636,9 +589,16 @@
       warpTraces[i].age += dt;
       if (warpTraces[i].age >= warpTraces[i].life) warpTraces.splice(i, 1);
     }
+    if (centerNotice) {
+      centerNotice.age += dt;
+      if (centerNotice.age >= centerNotice.life) centerNotice = null;
+    }
+    if (chainWrongArrow) {
+      chainWrongArrow.age += dt;
+      if (chainWrongArrow.age >= chainWrongArrow.life) chainWrongArrow = null;
+    }
     if (paceDeltaTimer > 0) {
       paceDeltaTimer = Math.max(0, paceDeltaTimer - dt);
-      if (paceDeltaTimer <= 0 && dom.hudPaceDelta) dom.hudPaceDelta.classList.add('hidden');
     }
     for (let i = cursorTrail.length - 1; i >= 0; i--) {
       cursorTrail[i].age += dt;
@@ -1103,14 +1063,10 @@
   }
 
   function showPaceDelta(delta) {
-    if (!dom.hudPaceDelta) return;
+    const pal = getPalette();
     const ahead = delta >= 0;
     const sign = ahead ? '+' : '−';
-    dom.hudPaceDelta.textContent = `${sign}${Math.abs(Math.round(delta)).toLocaleString()} PB`;
-    dom.hudPaceDelta.classList.toggle('ahead', ahead);
-    dom.hudPaceDelta.classList.toggle('behind', !ahead);
-    dom.hudPaceDelta.classList.remove('hidden');
-    paceDeltaTimer = 2.2;
+    queueCenterNote(`${sign}${Math.abs(Math.round(delta)).toLocaleString()} VS PB`, ahead ? pal.emerald : pal.crimson);
   }
 
   function recordAndCheckPaceSplit() {
@@ -1137,17 +1093,18 @@
     if (pbTargetScore > 0 && !passedPbMidRun && score > pbTargetScore) {
       passedPbMidRun = true;
       WS.Audio.playPbBreak();
-      showPhaseBanner('NEW PERSONAL BEST!');
-      spawnFloater(viewW * 0.5, viewH * 0.34, 'NEW PB!', getPalette().amber, 19, 1.0);
+      queueCenterNote('NEW PERSONAL BEST!', getPalette().amber);
     }
   }
 
-  function startNextIteration() {
+  function prepareNextWave() {
     const pal = getPalette();
     holdingTarget = null;
     holdPointerId = null;
     holdGraceTimer = 0;
     pendingChainTap = null;
+    chainWrongArrow = null;
+    iteration = null;
 
     const lvlNum = runMode === 'limitless' ? getCurrentLimitlessTier().tier : activeLevelCfg.level;
     const tm = activeDiff.timerMult * (runMode === 'limitless' ? clamp(1 - directorAdapt * 0.14, 0.80, 1.15) : 1);
@@ -1155,15 +1112,19 @@
     const touchBump = isCoarsePointer() ? 5 : 0;
     const targets = [];
     let duration = 2.4;
-    let promptText = 'TAP THE WHITE CIRCLE';
+    let promptText = 'TAP TARGET';
+    let calloutCount = 1;
     let extra = {};
+    let openSpaceSurge = 0;
+    let siegeRingCount = 0;
+    let siegeAnchor = null;
 
     if (mode === 'SINGLE') {
       const r = clamp(34 - lvlNum * 0.9, 24, 34) + touchBump;
       const pos = findSafeWhitePosition(r, []);
       targets.push(makeTarget(pos.x, pos.y, r));
       duration = clamp((2.4 - lvlNum * 0.10) * tm, 1.15, 2.9);
-      promptText = 'TAP THE WHITE CIRCLE';
+      promptText = 'TAP TARGET';
     } else if (mode === 'MULTI') {
       const count = lvlNum <= 1 ? (rngFn() < 0.55 ? 2 : 3)
         : lvlNum <= 3 ? (rngFn() < 0.55 ? 3 : 4)
@@ -1175,18 +1136,15 @@
         targets.push(makeTarget(pos.x, pos.y, r));
       }
       duration = clamp((count === 2 ? 2.5 : count === 3 ? 2.15 : count === 4 ? 2.45 : 2.75) * tm, 1.75, 3.3);
-      promptText = `TAP ALL ${count} WHITE TARGETS`;
+      calloutCount = count;
+      promptText = `TAP ${count} TARGETS`;
     } else if (mode === 'OPEN_SPACE') {
-      const surge = clamp(6 + lvlNum, 7, 15);
-      const maxCap = Math.round(96 * getAreaFactor());
-      for (let i = 0; i < surge; i++) {
-        if (blackDots.length >= maxCap) break;
-        spawnBlackDot({ telegraphDuration: 0.58 });
-      }
+      openSpaceSurge = clamp(6 + lvlNum, 7, 15);
       const req = lvlNum <= 2 ? randInt(2, 3) : lvlNum <= 5 ? randInt(3, 4) : randInt(4, 5);
       duration = clamp((req * 0.85 + 0.55) * tm, 2.2, 4.8);
-      promptText = `TAP ${req} EMPTY WHITE SPOTS`;
-      extra = { required: req, completed: 0, claimedSpots: [] };
+      calloutCount = req;
+      promptText = `TAP ${req} EMPTY SPOTS`;
+      extra = { required: req, completed: 0, claimedSpots: [], lastTapPop: 0 };
     } else if (mode === 'CHAIN') {
       const count = lvlNum <= 2 ? 3 : randInt(3, 4);
       const r = clamp(29 - lvlNum * 0.6, 23, 30) + touchBump;
@@ -1195,21 +1153,23 @@
         targets.push(makeTarget(pos.x, pos.y, r, { order: i + 1 }));
       }
       duration = clamp((count * 0.72 + 0.65) * tm, 2.1, 4.2);
-      promptText = `TAP IN ORDER: ${Array.from({ length: count }, (_, i) => i + 1).join(' → ')}`;
+      calloutCount = count;
+      promptText = `TAP 1 → ${count}`;
       extra = { nextOrder: 1, totalChain: count };
     } else if (mode === 'HOLD') {
       const r = clamp(37 - lvlNum * 0.6, 30, 38) + touchBump;
       const pos = findSafeWhitePosition(r, []);
       targets.push(makeTarget(pos.x, pos.y, r, { holdRequired: clamp(0.62 + lvlNum * 0.03, 0.62, 0.88) }));
       duration = clamp(2.55 * tm, 2.0, 3.4);
-      promptText = 'PRESS & HOLD UNTIL FULL';
+      promptText = 'PRESS & HOLD';
     } else if (mode === 'CASCADE') {
       const totalHops = lvlNum <= 3 ? 3 : randInt(3, 4);
       const r = clamp(31 - lvlNum * 0.6, 24, 31) + touchBump;
       const pos = findSafeWhitePosition(r, []);
       targets.push(makeTarget(pos.x, pos.y, r));
       duration = clamp((totalHops === 3 ? 2.75 : 3.2) * tm, 2.2, 4.0);
-      promptText = `FOLLOW THE HOP · ${totalHops} LEFT`;
+      calloutCount = totalHops;
+      promptText = `FOLLOW ${totalHops} HOPS`;
       extra = { totalHops, completedHops: 0 };
     } else if (mode === 'BLINK') {
       const count = (lvlNum >= 7 && rngFn() < 0.5) ? 2 : 1;
@@ -1219,7 +1179,8 @@
         targets.push(makeTarget(pos.x, pos.y, startR, { baseRadius: startR, minRadius: 16 + touchBump }));
       }
       duration = clamp((count === 1 ? 1.8 : 2.15) * tm, 1.4, 2.7);
-      promptText = count === 1 ? 'HIT BEFORE IT SHRINKS' : 'HIT BOTH BEFORE SHRINKING';
+      calloutCount = count;
+      promptText = count === 1 ? 'HIT FAST · SHRINKS' : 'HIT 2 · SHRINKS';
     } else if (mode === 'RUSH') {
       const r = clamp(30 - lvlNum * 0.4, 25, 31) + touchBump;
       const pos = findSafeWhitePosition(r, []);
@@ -1227,31 +1188,16 @@
       const speed = rand(145, 195 + lvlNum * 14) * activeDiff.speedMult;
       targets.push(makeTarget(pos.x, pos.y, r, { vx: Math.cos(ang) * speed, vy: Math.sin(ang) * speed }));
       duration = clamp(2.45 * tm, 1.75, 3.2);
-      promptText = 'CATCH THE MOVING RUNNER »';
+      promptText = 'CATCH RUNNER';
     } else if (mode === 'SIEGE') {
       const r = 30 + touchBump;
       const pos = findSafeWhitePosition(r + 65, []);
       const beacon = makeTarget(pos.x, pos.y, r);
       targets.push(beacon);
       duration = clamp((2.65 - lvlNum * 0.08) * tm, 1.75, 3.4);
-      const ringCount = clamp(5 + Math.floor(lvlNum / 2), 5, 9);
-      const startDist = r + 108;
-      for (let i = 0; i < ringCount; i++) {
-        const a = (i / ringCount) * Math.PI * 2;
-        const dot = spawnBlackDot({
-          x: pos.x + Math.cos(a) * startDist,
-          y: pos.y + Math.sin(a) * startDist,
-          radius: 14,
-          type: 'static',
-          telegraphDuration: 0.42,
-          lifeDuration: duration + 1,
-          isSiege: true,
-          siegeTarget: beacon,
-          siegeStartDist: startDist
-        });
-        if (dot) dot.phase = a;
-      }
-      promptText = 'SMASH THE CENTER BEACON!';
+      siegeRingCount = clamp(5 + Math.floor(lvlNum / 2), 5, 9);
+      siegeAnchor = beacon;
+      promptText = 'SMASH CENTER';
     } else if (mode === 'SLICE') {
       const b = getPlayBounds();
       const safeL = b.left + 44;
@@ -1278,13 +1224,92 @@
         const sy = clamp(midY + dy * u * spanY + ny * arcOffset, safeT + r, safeB - r);
         targets.push(makeTarget(sx, sy, r, { sliceIdx: i }));
       }
+      duration = clamp((nodeCount === 4 ? 2.75 : 2.35) * tm, 1.85, 3.6);
+      calloutCount = nodeCount;
+      promptText = 'SWIPE THE LINE';
+      extra = { sliceNodes: targets, sliceHitIndex: -1, sliceDir: 0, slicePointerId: null, sliceRibbon: [] };
+    }
 
-      // Guarantee a fair initial corridor by clearing void dots within 44px of segments
+    const meta = (CFG.WAVE_CALLOUTS && CFG.WAVE_CALLOUTS[mode]) || { verb: promptText, sub: '' };
+    const verb = meta.verb.replace('{n}', String(calloutCount));
+    const isBossShift = Boolean(pendingPhaseHeader);
+    const isNewOrChanged = !seenModesInRun.has(mode) || mode !== prevWaveMode || isBossShift;
+    const introDur = isNewOrChanged
+      ? 0.78
+      : clamp(0.56 - (rushMomentum - 1) * 0.10, 0.44, 0.56);
+
+    seenModesInRun.add(mode);
+    prevWaveMode = mode;
+
+    const accent = mode === 'OPEN_SPACE' || mode === 'HOLD'
+      ? pal.emerald
+      : mode === 'RUSH'
+        ? pal.amber
+        : mode === 'SIEGE'
+          ? pal.crimson
+          : pal.cobalt;
+
+    const header = isBossShift
+      ? pendingPhaseHeader
+      : runMode === 'limitless'
+        ? `WAVE ${wavesCleared + 1}`
+        : `WAVE ${String(wavesCleared + 1).padStart(2, '0')} / ${activeLevelCfg.quota}`;
+    pendingPhaseHeader = '';
+
+    pendingWave = { mode, targets, duration, extra, promptText, openSpaceSurge, siegeRingCount, siegeAnchor, touchBump };
+    wavePhase = 'INTRO';
+    waveTrans = {
+      kind: 'INTRO',
+      timer: introDur,
+      duration: introDur,
+      waveNum: wavesCleared + 1,
+      header,
+      mode,
+      verb,
+      sub: isNewOrChanged ? meta.sub : '',
+      accent,
+      isBossShift
+    };
+    WS.Audio.playWaveIntro(isBossShift);
+  }
+
+  function activatePreparedWave() {
+    if (!pendingWave) { prepareNextWave(); return; }
+    const pal = getPalette();
+    const pw = pendingWave;
+    pendingWave = null;
+    waveTrans = null;
+    wavePhase = 'ACTIVE';
+
+    if (pw.mode === 'OPEN_SPACE' && pw.openSpaceSurge > 0) {
+      const maxCap = Math.round(96 * getAreaFactor());
+      for (let i = 0; i < pw.openSpaceSurge; i++) {
+        if (blackDots.length >= maxCap) break;
+        spawnBlackDot({ telegraphDuration: 0.58 });
+      }
+    } else if (pw.mode === 'SIEGE' && pw.siegeAnchor) {
+      const startDist = pw.siegeAnchor.radius + 108;
+      for (let i = 0; i < pw.siegeRingCount; i++) {
+        const a = (i / pw.siegeRingCount) * Math.PI * 2;
+        const dot = spawnBlackDot({
+          x: pw.siegeAnchor.x + Math.cos(a) * startDist,
+          y: pw.siegeAnchor.y + Math.sin(a) * startDist,
+          radius: 14,
+          type: 'static',
+          telegraphDuration: 0.42,
+          lifeDuration: pw.duration + 1,
+          isSiege: true,
+          siegeTarget: pw.siegeAnchor,
+          siegeStartDist: startDist
+        });
+        if (dot) dot.phase = a;
+      }
+    } else if (pw.mode === 'SLICE') {
       for (let i = blackDots.length - 1; i >= 0; i--) {
         const d = blackDots[i];
         if (d.state === 'vanishing') continue;
-        for (let s = 0; s < targets.length - 1; s++) {
-          if (distToSegment(d.x, d.y, targets[s].x, targets[s].y, targets[s + 1].x, targets[s + 1].y) < 44 + d.baseRadius) {
+        for (let s = 0; s < pw.targets.length - 1; s++) {
+          if (distToSegment(d.x, d.y, pw.targets[s].x, pw.targets[s].y, pw.targets[s + 1].x, pw.targets[s + 1].y) < 44 + d.baseRadius) {
             d.state = 'vanishing';
             d.stateTime = 0;
             d.vanishDuration = 0.2;
@@ -1293,26 +1318,28 @@
           }
         }
       }
-
-      duration = clamp((nodeCount === 4 ? 2.75 : 2.35) * tm, 1.85, 3.6);
-      promptText = 'SLICE ALONG THE LIGHT LINE';
-      extra = { sliceNodes: targets, sliceHitIndex: -1, sliceDir: 0, slicePointerId: null, sliceRibbon: [] };
     }
 
-    // Double radar ping entrance
-    for (let i = 0; i < targets.length; i++) {
-      const col = mode === 'RUSH' ? pal.amber : mode === 'SIEGE' ? pal.crimson : pal.cobalt;
-      spawnShockwave(targets[i].x, targets[i].y, targets[i].radius * 2.4, col, 2.2, 0.36);
-      spawnShockwave(targets[i].x, targets[i].y, targets[i].radius * 1.65, pal.ink, 1.2, 0.24);
+    for (let i = 0; i < pw.targets.length; i++) {
+      const col = pw.mode === 'RUSH' ? pal.amber : pw.mode === 'SIEGE' ? pal.crimson : pal.cobalt;
+      spawnShockwave(pw.targets[i].x, pw.targets[i].y, pw.targets[i].radius * 2.4, col, 2.2, 0.36);
+      spawnShockwave(pw.targets[i].x, pw.targets[i].y, pw.targets[i].radius * 1.65, pal.ink, 1.2, 0.24);
     }
 
     iteration = Object.assign({
-      mode, targets, duration, timer: duration, coyoteLeft: 0.090, inCoyote: false, startedAt: animTime, promptText
-    }, extra);
+      mode: pw.mode,
+      targets: pw.targets,
+      duration: pw.duration,
+      timer: pw.duration,
+      coyoteLeft: 0.090,
+      inCoyote: false,
+      startedAt: animTime,
+      promptText: pw.promptText
+    }, pw.extra);
 
     if (!bonusOrb && (rngFn() < 0.14 || (lives < maxLives && timeSinceBonus >= 42))) {
-      const op = findSafeWhitePosition(24, targets, 90);
-      bonusOrb = { x: op.x, y: op.y, radius: 22 + touchBump * 0.5, timer: 2.5, duration: 2.5, phase: rand(0, Math.PI * 2) };
+      const op = findSafeWhitePosition(24, pw.targets, 90);
+      bonusOrb = { x: op.x, y: op.y, radius: 22 + pw.touchBump * 0.5, timer: 2.5, duration: 2.5, phase: rand(0, Math.PI * 2) };
       timeSinceBonus = 0;
       spawnShockwave(op.x, op.y, 58, pal.emerald, 2.4, 0.44);
     }
@@ -1321,11 +1348,11 @@
     if (bufferedTap) {
       const bt = bufferedTap;
       bufferedTap = null;
-      if (animTime <= bt.expiresAt && mode !== 'HOLD' && mode !== 'OPEN_SPACE' && mode !== 'SLICE') {
+      if (animTime <= bt.expiresAt && pw.mode !== 'HOLD' && pw.mode !== 'OPEN_SPACE' && pw.mode !== 'SLICE') {
         const pad = isCoarsePointer() ? 11 : 7;
-        for (let i = 0; i < targets.length; i++) {
-          const t = targets[i];
-          if (mode === 'CHAIN' && t.order !== 1) continue;
+        for (let i = 0; i < pw.targets.length; i++) {
+          const t = pw.targets[i];
+          if (pw.mode === 'CHAIN' && t.order !== 1) continue;
           if (!t.hit && dist(bt.x, bt.y, t.x, t.y) <= t.radius + pad) {
             resolveTargetTap(t, bt.x, bt.y);
             break;
@@ -1357,41 +1384,47 @@
         if (lives < maxLives) {
           lives++;
           renderLives('heal');
-          showPhaseBanner(`WAVE ${wavesCleared} · +1 HEART RESTORED`);
+          queueCenterNote(`WAVE ${wavesCleared} · +1 ♥`, pal.emerald);
         } else {
           score += 500;
-          showPhaseBanner(`WAVE ${wavesCleared} · +500 BONUS PTS`);
+          queueCenterNote(`WAVE ${wavesCleared} · +500 PTS`, pal.amber);
         }
         WS.Audio.playBonus();
       }
       const nextTierIdx = getCurrentLimitlessTier().tier - 1;
       if (nextTierIdx > limitlessTierIdx) {
         limitlessTierIdx = nextTierIdx;
-        showPhaseBanner(`TIER ${CFG.LIMITLESS_TIERS[limitlessTierIdx].tier} · ${CFG.LIMITLESS_TIERS[limitlessTierIdx].name}`);
+        pendingPhaseHeader = `TIER ${CFG.LIMITLESS_TIERS[limitlessTierIdx].tier} · ${CFG.LIMITLESS_TIERS[limitlessTierIdx].name}`;
         WS.Audio.playBossShift();
       }
     }
 
     const cx = lastHitPos ? lastHitPos.x : viewW * 0.5;
     const cy = lastHitPos ? lastHitPos.y : viewH * 0.5;
-    spawnFloater(cx, cy - 26, wasClutch ? `CLUTCH! +${speedBonus + 100}` : `CLEAR +${speedBonus}`, wasClutch ? pal.amber : pal.emerald, wasClutch ? 16 : 15, 0.74);
+    spawnFloater(cx, cy - 26, wasClutch ? `CLUTCH! +${speedBonus + 100}` : `+${speedBonus}`, wasClutch ? pal.amber : pal.emerald, wasClutch ? 16 : 15, 0.72);
     spawnShockwave(cx, cy, 88, wasClutch ? pal.amber : pal.emerald, 2.6, 0.36);
 
     recordAndCheckPaceSplit();
-
     iteration = null;
-    const baseBreather = runMode === 'campaign'
-      ? clamp(0.36 - activeLevelCfg.level * 0.02, 0.14, 0.34)
-      : runMode === 'daily'
-        ? 0.24
-        : clamp(0.32 - limitlessTierIdx * 0.02, 0.14, 0.30);
-    iterBreather = Math.max(0.10, baseBreather / (0.85 + rushMomentum * 0.2));
+    chainWrongArrow = null;
 
     if (runMode === 'campaign' && wavesCleared >= activeLevelCfg.quota && lives > 0) {
       completeCampaignLevel();
-    } else if (runMode === 'daily' && wavesCleared >= activeLevelCfg.quota && lives > 0) {
-      completeDailyTrial();
+      return;
     }
+    if (runMode === 'daily' && wavesCleared >= activeLevelCfg.quota && lives > 0) {
+      completeDailyTrial();
+      return;
+    }
+
+    wavePhase = 'CLEAR_STAMP';
+    waveTrans = {
+      kind: 'CLEAR_STAMP',
+      timer: 0.28,
+      duration: 0.28,
+      waveNum: wavesCleared,
+      wasClutch
+    };
   }
 
   function registerValidHit(x, y, stepIdx, rxMs, basePts = 100, color, customSound = null, targetR = 28, isPure = false) {
@@ -1511,7 +1544,11 @@
         t.wrongFlash = 1;
         iteration.timer = Math.max(0.15, iteration.timer - 0.18);
         WS.Audio.playWrongOrder(getPan(t.x));
-        spawnFloater(t.x, t.y - 16, `TAP ${iteration.nextOrder} FIRST`, pal.amber, 13, 0.62);
+        const nextT = iteration.targets.find((z) => !z.hit && z.order === iteration.nextOrder);
+        if (nextT) {
+          chainWrongArrow = { x1: t.x, y1: t.y, x2: nextT.x, y2: nextT.y, age: 0, life: 0.55 };
+        }
+        spawnFloater(t.x, t.y - 16, `TAP ${iteration.nextOrder}`, pal.amber, 13, 0.62);
       }
       return true;
     }
@@ -1648,11 +1685,7 @@
       if (bonusOrb.timer <= 0) bonusOrb = null;
     }
 
-    if (!iteration) {
-      iterBreather -= dt;
-      if (iterBreather <= 0) startNextIteration();
-      return;
-    }
+    if (!iteration) return;
 
     const timeScale = pulseSlowTimer > 0 ? 0.55 : 1.0;
     iteration.timer -= dt * timeScale;
@@ -1751,8 +1784,12 @@
         const ty = first ? first.y : viewH * 0.5;
         const wasSiege = iteration.mode === 'SIEGE';
         iteration = null;
-        iterBreather = 0.34;
+        chainWrongArrow = null;
         applyDamage(tx, ty, wasSiege ? 'SIEGE CLOSED · -1 ♥' : 'TOO SLOW · -1 ♥');
+        if (gameState === 'PLAYING' && lives > 0) {
+          wavePhase = 'CLEAR_STAMP';
+          waveTrans = { kind: 'CLEAR_STAMP', timer: 0.24, duration: 0.24, waveNum: wavesCleared, failed: true };
+        }
       }
     }
   }
@@ -1820,10 +1857,11 @@
       return;
     }
 
-    if (!iteration) {
-      bufferedTap = { x: pos.x, y: pos.y, expiresAt: animTime + 0.095 };
-      WS.Audio.playSoftTap(getPan(pos.x));
-      spawnShockwave(pos.x, pos.y, 28, pal.muted, 1.3, 0.20);
+    if (wavePhase !== 'ACTIVE' || !iteration) {
+      if (wavePhase === 'INTRO' && waveTrans && waveTrans.timer <= 0.12) {
+        bufferedTap = { x: pos.x, y: pos.y, expiresAt: animTime + 0.095 };
+      }
+      spawnShockwave(pos.x, pos.y, 26, pal.muted, 1.2, 0.18);
       return;
     }
 
@@ -1880,13 +1918,13 @@
       }
       iteration.claimedSpots.push({ x: pos.x, y: pos.y });
       iteration.completed++;
+      iteration.lastTapPop = animTime;
       const purged = clearDotsInRadius(pos.x, pos.y, 95, pal.emerald, false);
       registerValidHit(pos.x, pos.y, iteration.completed - 1, (animTime - iteration.startedAt) * 1000, 115 + purged * 15, pal.emerald, null, 24, false);
       checkVoidGraze(pos.x, pos.y, 24);
       spawnShockwave(pos.x, pos.y, 95, pal.emerald, 3, 0.36, 0.08);
       const left = iteration.required - iteration.completed;
       if (left <= 0) completeIteration();
-      else iteration.promptText = `TAP ${left} MORE EMPTY SPOT${left > 1 ? 'S' : ''}`;
       updateHUD();
       return;
     }
@@ -1982,14 +2020,16 @@
     suddenDeath = false; bossPhaseIdx = -1; limitlessTierIdx = 0; directorAdapt = 0;
     intenseStreak = 0; justTookDamage = false;
     bufferedTap = null; holdGraceTimer = 0; pendingChainTap = null;
-    lastTickSecond = -1; lastIterMode = ''; secondLastIterMode = ''; iterBreather = 0.28; timeSinceBonus = 0;
+    lastTickSecond = -1; lastIterMode = ''; secondLastIterMode = ''; prevWaveMode = '';
+    wavePhase = 'IDLE'; waveTrans = null; pendingWave = null; pendingPhaseHeader = '';
+    seenModesInRun = new Set(); centerNotice = null; chainWrongArrow = null;
+    timeSinceBonus = 0;
     hits = 0; clicks = 0; reactionSum = 0; reactionCount = 0; fastestMs = Infinity;
 
     runPaceSplits = [];
     passedPbMidRun = false;
     paceDeltaTimer = 0;
     lastSplitIdx = -1;
-    if (dom.hudPaceDelta) dom.hudPaceDelta.classList.add('hidden');
 
     if (runMode === 'campaign') {
       const rec = snap.levels[activeLevelCfg.level] || {};
@@ -2117,6 +2157,8 @@
     activeDailyInfo = null;
     gameState = 'MENU';
     iteration = null; bonusOrb = null; holdingTarget = null; bufferedTap = null; pendingChainTap = null;
+    wavePhase = 'IDLE'; waveTrans = null; pendingWave = null; pendingPhaseHeader = '';
+    centerNotice = null; chainWrongArrow = null;
     blackDots = []; ghostTargets = []; hitGhosts = []; grazeArcs = []; warpTraces = [];
     releaseWakeLock();
     dom.vignetteOverlay.classList.remove('fever', 'damage', 'pulse', 'clear', 'overdrive', 'sudden');
@@ -2440,6 +2482,18 @@
     });
 
     dom.goNewBest.classList.toggle('hidden', !isNewBest);
+    if (dom.goImproveTip) {
+      if (runMode === 'limitless') {
+        dom.goImproveTip.textContent = pureHitsRun < 5
+          ? 'Aim inside the inner ring for PURE (+35% score & Pulse).'
+          : 'Save Whiteout Pulse for crowded Wave 10+ bursts.';
+      } else {
+        const short = Math.max(0, activeLevelCfg.quota - wavesCleared);
+        dom.goImproveTip.textContent = lives <= 0
+          ? 'Wait out dashed telegraphs — pause a beat on wave intros.'
+          : `${short} wave${short === 1 ? '' : 's'} short — grab Pure Cores & skim dots for extra Pulse.`;
+      }
+    }
     dom.goScore.textContent = Math.floor(score).toLocaleString();
     dom.goCleared.textContent = String(wavesCleared);
     dom.goAccuracy.textContent = `${acc}%`;
@@ -2500,6 +2554,8 @@
     const crimRgb = `${pal._rgbCrimson[0]},${pal._rgbCrimson[1]},${pal._rgbCrimson[2]}`;
     const cobRgb = `${pal._rgbCobalt[0]},${pal._rgbCobalt[1]},${pal._rgbCobalt[2]}`;
 
+    const dim = (wavePhase === 'CLEAR_STAMP' || wavePhase === 'INTRO') ? 0.42 : 1;
+
     for (let i = 0; i < blackDots.length; i++) {
       const d = blackDots[i];
 
@@ -2508,7 +2564,7 @@
         ctx.save();
         for (let t = 0; t < d.trail.length; t++) {
           const frac = (t + 1) / (d.trail.length + 1);
-          ctx.globalAlpha = frac * 0.14;
+          ctx.globalAlpha = frac * 0.14 * dim;
           ctx.beginPath();
           ctx.arc(d.trail[t].x, d.trail[t].y, d.baseRadius * (0.45 + frac * 0.4), 0, Math.PI * 2);
           ctx.fillStyle = d.type === 'vortex' ? pal.cobalt : voidFill;
@@ -2520,6 +2576,7 @@
       if (d.state === 'telegraph') {
         const t = clamp(d.stateTime / d.telegraphDuration, 0, 1);
         ctx.save();
+        ctx.globalAlpha = dim;
         ctx.beginPath();
         ctx.arc(d.x, d.y, Math.max(2, d.radius), 0, Math.PI * 2);
         ctx.fillStyle = `rgba(${inkRgb},${(0.06 + 0.18 * t).toFixed(3)})`;
@@ -2535,7 +2592,7 @@
         ctx.restore();
       } else if (d.state === 'active') {
         ctx.save();
-        ctx.globalAlpha = d.type === 'phantom' ? d.phantomAlpha : 1;
+        ctx.globalAlpha = (d.type === 'phantom' ? d.phantomAlpha : 1) * dim;
 
         const preSplit = d.canSplit && gameState === 'PLAYING' && (d.lifeDuration - d.stateTime <= 0.48);
         const jx = preSplit ? Math.sin(animTime * 54 + d.phase) * 2.4 : 0;
@@ -2644,10 +2701,15 @@
       const s = iteration.claimedSpots[i];
       ctx.save();
       ctx.beginPath(); ctx.arc(s.x, s.y, 40, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(${emRgb[0]},${emRgb[1]},${emRgb[2]},0.11)`; ctx.fill();
+      ctx.fillStyle = `rgba(${emRgb[0]},${emRgb[1]},${emRgb[2]},0.12)`; ctx.fill();
       ctx.strokeStyle = pal.emerald; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.stroke();
-      ctx.beginPath(); ctx.arc(s.x, s.y, 5.5, 0, Math.PI * 2);
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(s.x, s.y, 11, 0, Math.PI * 2);
       ctx.fillStyle = pal.emerald; ctx.fill();
+      ctx.fillStyle = pal.darkMode ? '#0B0E16' : '#FFFFFF';
+      ctx.font = '900 11px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(i + 1), s.x, s.y + 0.5);
       ctx.restore();
     }
   }
@@ -3073,6 +3135,242 @@
     ctx.restore();
   }
 
+  function drawWaveModeIcon(mode, color, cx, cy) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = color;
+    ctx.fillStyle = color;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    if (mode === 'OPEN_SPACE') {
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.beginPath(); ctx.arc(0, 0, 3, 0, Math.PI * 2); ctx.fill();
+    } else if (mode === 'SLICE') {
+      ctx.beginPath(); ctx.moveTo(-12, 8); ctx.quadraticCurveTo(0, -10, 12, -8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(-12, 8, 3.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(12, -8, 3.2, 0, Math.PI * 2); ctx.fill();
+    } else if (mode === 'HOLD') {
+      ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.fill();
+    } else if (mode === 'RUSH') {
+      ctx.beginPath(); ctx.moveTo(11, 0); ctx.lineTo(-7, -8); ctx.lineTo(-3, 0); ctx.lineTo(-7, 8); ctx.closePath(); ctx.fill();
+    } else if (mode === 'SIEGE') {
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * 13, Math.sin(a) * 13, 2, 0, Math.PI * 2); ctx.fill();
+      }
+    } else if (mode === 'CHAIN') {
+      ctx.font = '900 12px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText('1→2', 0, 0.5);
+    } else if (mode === 'CASCADE') {
+      ctx.beginPath(); ctx.arc(-8, 4, 4.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(8, -4, 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(-3, 1); ctx.lineTo(3, -1); ctx.stroke();
+    } else if (mode === 'BLINK') {
+      ctx.beginPath(); ctx.arc(0, 0, 12, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 6, 0, Math.PI * 2); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.arc(0, 0, 11, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 3.4, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawDiegeticWaveGuides() {
+    const pal = getPalette();
+
+    // Non-blocking milestone stamp near upper center (PB / Wave heal)
+    if (centerNotice) {
+      const p = centerNotice.age / centerNotice.life;
+      const alpha = p < 0.16 ? p / 0.16 : p > 0.72 ? (1 - p) / 0.28 : 1;
+      const rise = lerp(8, 0, Math.min(1, p / 0.2));
+      ctx.save();
+      ctx.globalAlpha = clamp(alpha, 0, 1);
+      ctx.font = '900 12px "JetBrains Mono", Consolas, monospace';
+      const w = ctx.measureText(centerNotice.text).width + 26;
+      const cx = viewW * 0.5;
+      const cy = viewH * 0.20 + rise;
+      ctx.fillStyle = pal.surface || pal.white;
+      ctx.strokeStyle = centerNotice.color;
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.roundRect ? ctx.roundRect(cx - w * 0.5, cy - 14, w, 28, 999) : ctx.rect(cx - w * 0.5, cy - 14, w, 28);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = centerNotice.color;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(centerNotice.text, cx, cy + 0.5);
+      ctx.restore();
+    }
+
+    if (wavePhase !== 'ACTIVE' || !iteration) return;
+
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.52;
+    const ratio = clamp(iteration.timer / iteration.duration, 0, 1);
+
+    // OPEN_SPACE: interactive center diegetic ring showing exact remaining empty spots
+    if (iteration.mode === 'OPEN_SPACE') {
+      const rem = Math.max(0, iteration.required - iteration.completed);
+      const popAge = animTime - (iteration.lastTapPop || -10);
+      const popScale = popAge < 0.20 ? 1 + (1 - popAge / 0.20) * 0.22 : 1;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(popScale, popScale);
+      ctx.globalAlpha = 0.84;
+      ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.fillStyle = pal.targetHalo || 'rgba(255,255,255,0.6)'; ctx.fill();
+      ctx.beginPath(); ctx.arc(0, 0, 44, 0, Math.PI * 2);
+      ctx.strokeStyle = pal.grid; ctx.lineWidth = 3; ctx.stroke();
+      ctx.beginPath(); ctx.arc(0, 0, 44, -Math.PI * 0.5, -Math.PI * 0.5 + Math.PI * 2 * ratio);
+      ctx.strokeStyle = pal.emerald; ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.stroke();
+      ctx.fillStyle = pal.emerald;
+      ctx.font = '900 32px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(rem), 0, -3);
+      ctx.font = '800 8.5px "JetBrains Mono", Consolas, monospace';
+      ctx.fillText(rem === 1 ? 'SPOT' : 'EMPTY', 0, 19);
+      ctx.restore();
+    } else if (['MULTI', 'CHAIN', 'CASCADE', 'SLICE', 'BLINK'].includes(iteration.mode)) {
+      let rem = 0;
+      if (iteration.mode === 'CASCADE') rem = Math.max(0, iteration.totalHops - iteration.completedHops);
+      else if (iteration.mode === 'SLICE' && iteration.sliceNodes) rem = iteration.sliceNodes.filter((n) => !n.hit).length;
+      else if (iteration.targets) rem = iteration.targets.filter((t) => !t.hit).length;
+      if (rem > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.11;
+        ctx.fillStyle = pal.ink;
+        ctx.font = '900 108px "JetBrains Mono", Consolas, monospace';
+        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(rem), cx, cy);
+        ctx.restore();
+      }
+    }
+
+    // Wrong-order CHAIN arrow pointing from mistapped node to the right next number
+    if (chainWrongArrow) {
+      const a = 1 - chainWrongArrow.age / chainWrongArrow.life;
+      ctx.save();
+      ctx.globalAlpha = a * 0.85;
+      ctx.strokeStyle = pal.amber;
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([6, 5]);
+      ctx.lineDashOffset = -animTime * 42;
+      ctx.beginPath();
+      ctx.moveTo(chainWrongArrow.x1, chainWrongArrow.y1);
+      ctx.lineTo(chainWrongArrow.x2, chainWrongArrow.y2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawWaveTransition() {
+    if (!waveTrans) return;
+    const pal = getPalette();
+    const cx = viewW * 0.5;
+    const cy = viewH * 0.48;
+    const progress = clamp(1 - waveTrans.timer / waveTrans.duration, 0, 1);
+
+    if (waveTrans.kind === 'CLEAR_STAMP') {
+      const col = waveTrans.failed ? pal.crimson : waveTrans.wasClutch ? pal.amber : pal.emerald;
+      const r = lerp(22, 68, easeOutExpo(progress));
+      const a = 1 - Math.pow(progress, 1.5);
+      ctx.save();
+      ctx.globalAlpha = a;
+      ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.stroke();
+      if (!waveTrans.failed) {
+        ctx.beginPath();
+        ctx.moveTo(cx - 14, cy + 1);
+        ctx.lineTo(cx - 4, cy + 11);
+        ctx.lineTo(cx + 16, cy - 11);
+        ctx.strokeStyle = col; ctx.lineWidth = 4.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+        ctx.stroke();
+      }
+      ctx.font = '900 11px "JetBrains Mono", Consolas, monospace';
+      ctx.fillStyle = col;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(waveTrans.failed ? 'MISSED' : `WAVE ${waveTrans.waveNum}`, cx, cy + 36);
+      ctx.restore();
+      return;
+    }
+
+    if (waveTrans.kind === 'INTRO') {
+      // Soft pulsing target preview rings during last 0.32s so player pre-aims consciously
+      if (waveTrans.timer <= 0.32 && pendingWave && pendingWave.targets) {
+        const pre = clamp(1 - waveTrans.timer / 0.32, 0, 1);
+        ctx.save();
+        ctx.globalAlpha = pre * 0.52;
+        ctx.strokeStyle = waveTrans.accent;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([4, 4]);
+        for (let i = 0; i < pendingWave.targets.length; i++) {
+          const t = pendingWave.targets[i];
+          ctx.beginPath();
+          ctx.arc(t.x, t.y, t.radius * lerp(1.35, 1.0, pre), 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
+      const enter = progress < 0.22 ? easeOutBack(progress / 0.22) : 1;
+      const exitAlpha = progress > 0.78 ? clamp((1 - progress) / 0.22, 0, 1) : 1;
+      const scale = clamp(0.84 + enter * 0.16, 0.8, 1.06);
+      const cardW = Math.min(viewW - 44, 290);
+      const cardH = waveTrans.sub ? 112 : 92;
+
+      ctx.save();
+      ctx.globalAlpha = exitAlpha;
+      ctx.translate(cx, cy);
+      ctx.scale(scale, scale);
+
+      // Clean floating card (high contrast on both light & dark themes)
+      ctx.fillStyle = pal.darkMode ? 'rgba(22,24,34,0.96)' : 'rgba(255,255,255,0.96)';
+      ctx.strokeStyle = waveTrans.accent;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      if (typeof ctx.roundRect === 'function') {
+        ctx.roundRect(-cardW * 0.5, -cardH * 0.5, cardW, cardH, 20);
+      } else {
+        ctx.rect(-cardW * 0.5, -cardH * 0.5, cardW, cardH);
+      }
+      ctx.fill();
+      ctx.stroke();
+
+      // Header eyebrow
+      ctx.fillStyle = waveTrans.isBossShift ? pal.crimson : pal.muted;
+      ctx.font = '800 10px "JetBrains Mono", Consolas, monospace';
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(waveTrans.header, 0, -cardH * 0.5 + 18);
+
+      // Bespoke mode vector icon
+      drawWaveModeIcon(waveTrans.mode, waveTrans.accent, 0, -cardH * 0.5 + 42);
+
+      // Primary action verb
+      ctx.fillStyle = pal.ink;
+      ctx.font = '900 17px "JetBrains Mono", Consolas, monospace';
+      ctx.fillText(waveTrans.verb, 0, cardH * 0.5 - (waveTrans.sub ? 34 : 20));
+
+      // Optional 1-line conscious sub-cue on first/changed mode
+      if (waveTrans.sub) {
+        ctx.fillStyle = pal.muted;
+        ctx.font = '700 11px Roboto, system-ui, sans-serif';
+        ctx.fillText(waveTrans.sub, 0, cardH * 0.5 - 16);
+      }
+
+      // Shrinking beat bar
+      const barW = (cardW - 44) * clamp(waveTrans.timer / waveTrans.duration, 0, 1);
+      ctx.fillStyle = waveTrans.accent;
+      ctx.fillRect(-barW * 0.5, cardH * 0.5 - 5, barW, 3);
+      ctx.restore();
+    }
+  }
+
   function render(dt) {
     const pal = getPalette();
     ctx.save();
@@ -3093,7 +3391,9 @@
     drawGhostTargets(dt);
     drawTargets();
     drawBonusOrb();
+    drawDiegeticWaveGuides();
     drawFX();
+    drawWaveTransition();
     drawReticle();
     ctx.restore();
   }
@@ -3138,53 +3438,73 @@
         } else {
           gameState = 'PLAYING';
           setOverlayVisibility('PLAYING');
-          startNextIteration();
+          prepareNextWave();
           updateHUD();
         }
       }
     } else if (gameState === 'PLAYING') {
       if (damageGraceTimer > 0) damageGraceTimer = Math.max(0, damageGraceTimer - dt);
       if (pulseSlowTimer > 0) pulseSlowTimer = Math.max(0, pulseSlowTimer - dt);
-      timeSinceBonus += dt;
-      timeElapsed += dt;
-      rushMomentum = Math.max(1.0, rushMomentum - dt * 0.032);
-
-      if (runMode === 'campaign' && activeLevelCfg.bossPhases) {
-        const bp = getActiveBossPhase();
-        const idx = activeLevelCfg.bossPhases.indexOf(bp);
-        if (idx !== bossPhaseIdx) {
-          bossPhaseIdx = idx;
-          if (idx > 0) {
-            WS.Audio.playBossShift();
-            showPhaseBanner(bp.name);
-            spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.5, getPalette().crimson, 4, 0.55);
-          }
-        }
-      }
-
-      if ((runMode === 'campaign' || runMode === 'daily') && !suddenDeath) {
-        timeRemaining = Math.max(0, activeLevelCfg.duration - timeElapsed);
-        const cs = Math.ceil(timeRemaining);
-        if (cs <= 5 && cs > 0 && cs !== lastTickSecond) { lastTickSecond = cs; WS.Audio.playTick(true); }
-        if (timeRemaining <= 0 && wavesCleared < activeLevelCfg.quota) {
-          if (wavesCleared / activeLevelCfg.quota >= 0.85 && lives > 0) {
-            suddenDeath = true;
-            lives = 1;
-            renderLives('damage');
-            WS.Audio.playBossShift();
-            showPhaseBanner('SUDDEN DEATH SPRINT!');
-          } else {
-            finishRunFailed();
-          }
-        }
-      }
 
       const urgent = suddenDeath || ((runMode === 'campaign' || runMode === 'daily') && timeRemaining <= 10);
-      WS.Audio.tickMusic(dt, true, rushMomentum, urgent, runMode === 'campaign' && activeLevelCfg.level === 10, combo, pulseSlowTimer > 0);
+      WS.Audio.tickMusic(dt, true, rushMomentum, urgent, runMode === 'campaign' && activeLevelCfg.level === 10, combo, pulseSlowTimer > 0 || wavePhase !== 'ACTIVE');
       updateVignetteAmbient();
-      updateBlackDots(dt);
-      updateIteration(dt);
-      updateFX(dt);
+
+      if (wavePhase === 'CLEAR_STAMP' && waveTrans) {
+        waveTrans.timer -= dt;
+        updateBlackDots(dt * 0.25);
+        updateFX(dt);
+        if (waveTrans.timer <= 0) {
+          prepareNextWave();
+        }
+      } else if (wavePhase === 'INTRO' && waveTrans) {
+        waveTrans.timer -= dt;
+        updateBlackDots(dt * 0.25);
+        updateFX(dt);
+        if (waveTrans.timer <= 0) {
+          activatePreparedWave();
+        }
+      } else {
+        timeSinceBonus += dt;
+        timeElapsed += dt;
+        rushMomentum = Math.max(1.0, rushMomentum - dt * 0.032);
+
+        if (runMode === 'campaign' && activeLevelCfg.bossPhases) {
+          const bp = getActiveBossPhase();
+          const idx = activeLevelCfg.bossPhases.indexOf(bp);
+          if (idx !== bossPhaseIdx) {
+            bossPhaseIdx = idx;
+            if (idx > 0) {
+              WS.Audio.playBossShift();
+              pendingPhaseHeader = bp.name;
+              queueCenterNote(bp.name, getPalette().crimson);
+              spawnShockwave(viewW * 0.5, viewH * 0.5, Math.hypot(viewW, viewH) * 0.5, getPalette().crimson, 4, 0.55);
+            }
+          }
+        }
+
+        if ((runMode === 'campaign' || runMode === 'daily') && !suddenDeath) {
+          timeRemaining = Math.max(0, activeLevelCfg.duration - timeElapsed);
+          const cs = Math.ceil(timeRemaining);
+          if (cs <= 5 && cs > 0 && cs !== lastTickSecond) { lastTickSecond = cs; WS.Audio.playTick(true); }
+          if (timeRemaining <= 0 && wavesCleared < activeLevelCfg.quota) {
+            if (wavesCleared / activeLevelCfg.quota >= 0.85 && lives > 0) {
+              suddenDeath = true;
+              lives = 1;
+              renderLives('damage');
+              WS.Audio.playBossShift();
+              pendingPhaseHeader = 'SUDDEN DEATH SPRINT!';
+              queueCenterNote('SUDDEN DEATH!', getPalette().crimson);
+            } else {
+              finishRunFailed();
+            }
+          }
+        }
+
+        updateBlackDots(dt);
+        updateIteration(dt);
+        updateFX(dt);
+      }
       updateHUD();
     } else if (gameState === 'LEVEL_COMPLETE' || gameState === 'GAME_OVER') {
       updateFX(dt);
@@ -3211,11 +3531,6 @@
     canvas.addEventListener('contextmenu', (ev) => { if (gameState === 'PLAYING') ev.preventDefault(); });
 
     dom.btnPulse.addEventListener('click', (ev) => { ev.stopPropagation(); triggerWhiteoutPulse(); });
-    dom.btnMuteHud.addEventListener('click', () => {
-      const next = !WS.DB.getSnapshot().profile.settings.soundEnabled;
-      WS.Audio.enabled = next;
-      WS.DB.saveProfile({ settings: { soundEnabled: next } });
-    });
     dom.btnPauseHud.addEventListener('click', () => {
       if (gameState === 'PLAYING') pauseGame();
       else if (gameState === 'PAUSED') resumeGame();
@@ -3252,6 +3567,7 @@
       returnToMenu();
       return true;
     }
+    if (WS.UI && WS.UI.isGuideOpen()) { WS.UI.closeGuide(); return true; }
     if (WS.UI && WS.UI.isBriefingOpen()) { WS.UI.closeBriefing(); return true; }
     if (WS.UI && WS.UI.getActiveTab() !== 'play') { WS.UI.switchTab('play'); return true; }
     return false;
